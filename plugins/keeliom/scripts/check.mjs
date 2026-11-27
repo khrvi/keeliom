@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Keeliom check: deterministic checks on a Keeliom project.
 // Node 18+, standard library only.
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -346,6 +347,84 @@ function checkCode(root, features) {
   return findings;
 }
 
+// A bad command line: `main` prints the message and exits 2.
+export class UsageError extends Error {}
+
+const ENTRY_PATH_RE = /^features\/([^/]+)\/history\/[^/]+\.md$/;
+
+// Runs git in `root` and returns its NUL-separated paths. Arguments go to
+// git as they are, with no shell.
+function gitPaths(root, args) {
+  const out = execFileSync('git', [...args, '-z'], {
+    cwd: root,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+    maxBuffer: 64 * 1024 * 1024,
+  });
+  return out.split('\0').filter(Boolean);
+}
+
+// Files changed and files added since the merge base with `commit`, both
+// with untracked files, as paths relative to `root`.
+function changedFiles(root, commit) {
+  const diff = ['diff', '--name-only', '--relative', '--no-renames', '--merge-base', commit];
+  const untracked = gitPaths(root, ['ls-files', '--others', '--exclude-standard']);
+  return {
+    changed: [...new Set([...gitPaths(root, diff), ...untracked])],
+    added: [...new Set([...gitPaths(root, [...diff, '--diff-filter=A']), ...untracked])],
+  };
+}
+
+// A changed file under a feature's Code with no new history entry in that
+// feature is a warning on the feature.
+export function diffFindings(root, base) {
+  try {
+    execFileSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: root, stdio: 'ignore' });
+  } catch {
+    throw new UsageError(`--diff needs a git repository, and "${root}" is not in one.`);
+  }
+  let commit;
+  try {
+    commit = execFileSync('git', ['rev-parse', '--verify', '--quiet', '--end-of-options', `${base}^{commit}`], {
+      cwd: root,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch {
+    throw new UsageError(`--diff base "${base}" is not a known commit or branch.`);
+  }
+  let files;
+  try {
+    files = changedFiles(root, commit);
+  } catch (err) {
+    const why = String(err.stderr ?? err.message).trim().split('\n')[0];
+    throw new UsageError(`--diff ${base}: git failed: ${why}`);
+  }
+  const changed = files.changed.filter((p) => !p.startsWith('features/'));
+  const withEntry = new Set();
+  for (const path of files.added) {
+    const m = ENTRY_PATH_RE.exec(path);
+    if (m) withEntry.add(m[1]);
+  }
+
+  const dir = join(root, 'features');
+  if (!existsSync(dir)) return [];
+  const findings = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    if (!ent.isDirectory() || !FOLDER_RE.test(ent.name) || withEntry.has(ent.name)) continue;
+    const text = readText(join(dir, ent.name, 'feature.md'));
+    if (text === null) continue;
+    const code = parseFeature(text).code;
+    const hits = changed.filter((path) => code.some((pattern) => matchGlob(pattern, path)));
+    if (hits.length === 0) continue;
+    const list = hits.sort(byKey).map((p) => `"${p}"`).join(', ');
+    findings.push(
+      finding(`features/${ent.name}/feature.md`, 'header', 'diff-no-entry', 'warn', `Code changed in ${list} with no new history entry.`),
+    );
+  }
+  return findings;
+}
+
 function readText(path) {
   return existsSync(path) ? readFileSync(path, 'utf8') : null;
 }
@@ -372,6 +451,8 @@ function checkVersion(value, path) {
 }
 
 export function checkProject(root, opts = {}) {
+  // Run first, so a bad --diff is a usage error even in a broken project.
+  const diff = opts.diff === undefined ? [] : diffFindings(root, opts.diff);
   const appText = readText(join(root, 'app.md'));
   const app = appText === null ? null : parseDoc(appText);
 
@@ -403,6 +484,8 @@ export function checkProject(root, opts = {}) {
   }
   findings.push(...checkEntries(root, 'history', false).findings);
   findings.push(...checkFeatures(root, opts));
+  const mine = (x) => !opts.feature || x.path.startsWith(`features/${opts.feature}-`);
+  findings.push(...diff.filter(mine));
   return findings;
 }
 
@@ -435,7 +518,14 @@ export function main(argv) {
       return 2;
     }
   }
-  const findings = checkProject(resolve(opts.root), { feature: opts.feature });
+  let findings;
+  try {
+    findings = checkProject(resolve(opts.root), { feature: opts.feature, diff: opts.diff });
+  } catch (err) {
+    if (!(err instanceof UsageError)) throw err;
+    console.error(`usage error: ${err.message}`);
+    return 2;
+  }
   console.log(formatFindings(findings));
   return findings.some((f) => f.severity === 'error') ? 1 : 0;
 }
