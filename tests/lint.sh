@@ -131,6 +131,24 @@ assert_no_file "$root/plugins/keeliom/templates/KEELIOM_VERSION"
 assert_no_file "$root/tests/fixtures"
 assert_no_file "$root/tests/run.sh"
 
+# --- example
+
+# The example project must pass the check. Warnings are allowed.
+example="$root/examples/generic-app"
+if example_out=$(cd "$root" && node plugins/keeliom/scripts/check.mjs --root examples/generic-app 2>&1); then
+  pass "check.mjs passes on examples/generic-app"
+else
+  fail "check.mjs fails on examples/generic-app:"
+  printf '%s\n' "$example_out"
+fi
+for old in STATUS.md changes; do
+  assert_no_file "$example/$old"
+done
+for spec in "$example"/features/*/spec.md "$example"/features/*/changes; do
+  [ -e "$spec" ] && fail "old format file: ${spec#"$root"/}"
+done
+assert_no_grep 'Depends on|Capabilities' "$example"
+
 # --- removed terms
 
 # Task 14 widens this to all of plugins/ once the skills are rewritten.

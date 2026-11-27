@@ -1,89 +1,43 @@
 # Book Library
 
-Keeliom: 0.5.0
-Status: ready
+Keeliom: 1.0
 Language: English
 
-## One-liner
+## Overview
 
-A small personal library where a reader can add books and see what they own.
+A small personal library. A reader adds the books they own, sees them in a
+list, edits them and deletes them.
 
-## Users
-
-| User | Description |
-|---|---|
-| Reader | Adds books and views the list. |
-
-## Scope
-
-- Add a book with title, author, and optional ISBN.
-- List books.
-- Edit and delete books.
-
-## Non-goals
-
-- Borrowing or lending.
-- User accounts.
-- External book search.
-- Reading progress.
+Not in this app: borrowing or lending, user accounts, external book search,
+reading progress.
 
 ## Glossary
 
 | Term | Meaning |
 |---|---|
+| Reader | The one person who uses the library. |
 | Book | A single title owned by the reader. |
-| ISBN | Optional unique identifier of a book. |
+| ISBN | Optional identifier of a book. |
 
 ## Invariants
 
-- A book always has a title.
-- A book always has an author.
-- If an ISBN is present, it is 10 or 13 characters after normalization: digits, with `X` allowed as the last character of an ISBN-10, and unique.
+- A book always has a title and an author.
+- When a book has an ISBN, no other book has the same ISBN.
+- Any reader may edit or delete any book. There are no accounts.
+
+## Conventions
+
+- A single resource is a JSON object. A collection is a JSON array.
+- An error body is `{ "error": "<code>" }` with the status from the feature rule.
+- Field names are snake_case.
 
 ## Stack
 
 - Language: TypeScript
-- Framework: none (example)
 - Database: SQLite
-
-## Roles
-
-| Role | Can do |
-|---|---|
-| Reader | Adds, views, edits and deletes books. |
 
 ## Data model
 
-| Entity | Owner | Key fields | Notes |
-|---|---|---|---|
-| Book | F0001-add-book | id, title, author, isbn, created_at | SQLite table. |
-
-## Conventions
-
-- Single resource: JSON object.
-- Collection: JSON array.
-- Errors: `Code | Status | When`
-- Search: none.
-- Field naming: snake_case.
-- Enums: none.
-- Auth: none.
-- CSRF: not applicable.
-- Sign-in and sign-out: not applicable.
-- Idempotency: `POST /books` is not idempotent; `PATCH` and `DELETE` are idempotent by id.
-- Response coverage: every generated and returned `Data` field appears in a response.
-
-## Locales
-
-None
-
-## Accessibility
-
-None
-
-## Check overrides
-
-None
-
-## Repositories
-
-None
+| Entity | Owner | Key fields |
+|---|---|---|
+| Book | F0001 | id, title, author, isbn, created_at |
