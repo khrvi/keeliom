@@ -78,6 +78,80 @@ export function parseFeature(text) {
   return f;
 }
 
+const ENTRY_NAME_RE = /^(\d{4}-\d{2}-\d{2})-[a-z0-9]+(?:-[a-z0-9]+)*\.md$/;
+const REASONS = ['confirmed', 'inferred', 'unknown'];
+const CHANGED_RE = /^- (ADDED|CHANGED|REMOVED) R(\d+)(:.*)?$/;
+const CREATED_RE = /^- Created(:.*)?$/;
+
+// `name` is the entry file name, like 2026-11-07-trim-title.md.
+export function parseEntry(name, text) {
+  const doc = parseDoc(text);
+  const h = doc.headers;
+  const value = (key) => (h[key] === undefined || h[key].trim() === '' ? null : h[key].trim());
+  const e = {
+    date: value('Date'),
+    reason: value('Reason'),
+    confirmedBy: value('Confirmed by'),
+    sources: (h.Sources ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    changed: [],
+    badChangedLines: [],
+    hasWhy: doc.sections.some((s) => s.name === 'Why'),
+  };
+  for (const section of doc.sections) {
+    if (section.name !== 'Changed') continue;
+    for (const line of section.lines) {
+      if (line === '' || /^\s/.test(line)) continue;
+      const m = CHANGED_RE.exec(line);
+      if (m) e.changed.push({ op: m[1], rule: Number(m[2]) });
+      else if (CREATED_RE.test(line)) e.changed.push({ op: 'Created', rule: null });
+      else e.badChangedLines.push(line);
+    }
+  }
+  return e;
+}
+
+// Checks every entry file in `<root>/<rel>`. `featureMode` asks for the
+// feature Changed forms; root history allows any `- ` line.
+function checkEntries(root, rel, featureMode) {
+  const dir = join(root, rel);
+  const findings = [];
+  const entries = [];
+  if (!existsSync(dir)) return { findings, entries };
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    if (!ent.isFile() || ent.name.startsWith('.')) continue;
+    const path = `${rel}/${ent.name}`;
+    const m = ENTRY_NAME_RE.exec(ent.name);
+    if (!m) {
+      findings.push(finding(path, 'header', 'entry-name', 'error', `File "${ent.name}" is not like 2026-01-31-add-book.md.`));
+      continue;
+    }
+    const e = parseEntry(ent.name, readFileSync(join(dir, ent.name), 'utf8'));
+    entries.push({ path, name: ent.name.slice(0, -3), entry: e });
+    const add = (section, code, message, severity = 'error') =>
+      findings.push(finding(path, section, code, severity, message));
+    if (e.date === null) add('header', 'entry-header', 'Missing header "Date".');
+    else if (e.date !== m[1]) add('header', 'entry-header', `Date "${e.date}" differs from the file name date "${m[1]}".`);
+    if (e.reason === null) add('header', 'entry-header', 'Missing header "Reason".');
+    else if (!REASONS.includes(e.reason)) add('header', 'entry-reason', `Reason "${e.reason}" is not confirmed, inferred or unknown.`);
+    if (e.reason === 'confirmed' && e.confirmedBy === null) {
+      add('header', 'entry-header', 'Reason "confirmed" needs a "Confirmed by" header naming the person.');
+    }
+    if (e.sources.length === 0) add('header', 'entry-sources', 'Missing header "Sources".');
+    else if (e.sources.includes('None') && e.reason !== 'unknown') {
+      add('header', 'entry-sources', 'Sources "None" is allowed only with Reason "unknown".');
+    }
+    if (e.reason === 'unknown') add('header', 'reason-unknown', 'Reason is "unknown".', 'warn');
+    const bad = featureMode ? e.badChangedLines : e.badChangedLines.filter((l) => !l.startsWith('- '));
+    const like = featureMode ? '"- ADDED R1: text" or "- Created"' : '"- text"';
+    for (const line of bad) add('Changed', 'entry-changed', `"${line}" is not a Changed line like ${like}.`);
+    if (e.changed.length + e.badChangedLines.length === 0) {
+      add('Changed', 'entry-changed', 'Section "## Changed" has no lines.');
+    }
+    if (!e.hasWhy) add('Why', 'entry-why', 'Missing section "## Why".');
+  }
+  return { findings, entries };
+}
+
 // The `##` section that holds each line of the text, or `header` before the first one.
 function sectionAt(text) {
   let name = 'header';
@@ -123,6 +197,8 @@ function checkFeatures(root, opts) {
     }
     const file = `${f.path}/feature.md`;
     const p = f.parsed;
+    const history = checkEntries(root, `${f.path}/history`, true);
+    findings.push(...history.findings);
     if (!p) {
       findings.push(finding(file, 'header', 'feature-file', 'error', `"${file}" is missing.`));
       continue;
@@ -155,6 +231,27 @@ function checkFeatures(root, opts) {
         findings.push(finding(file, 'Rules', 'rule-duplicate', 'error', `Rule ID "R${rule.id}" is used twice.`));
       }
       seen.add(rule.id);
+    }
+    if (history.entries.length === 0) {
+      findings.push(finding(`${f.path}/history`, 'header', 'entry-missing', 'error', 'The feature has no history entries.'));
+    } else {
+      const names = new Set(history.entries.map((x) => x.name));
+      for (const rule of p.rules) {
+        if (rule.entry !== null && !names.has(rule.entry)) {
+          findings.push(finding(file, 'Rules', 'rule-entry', 'error', `Rule "R${rule.id}" names entry "${rule.entry}", which is not in history/.`));
+        }
+      }
+      const removed = new Set(
+        history.entries.flatMap((x) => x.entry.changed.filter((c) => c.op === 'REMOVED').map((c) => c.rule)),
+      );
+      for (const x of history.entries) {
+        const missing = new Set(
+          x.entry.changed.filter((c) => c.rule !== null && !seen.has(c.rule) && !removed.has(c.rule)).map((c) => c.rule),
+        );
+        for (const id of missing) {
+          findings.push(finding(x.path, 'Changed', 'entry-changed', 'error', `"R${id}" is not a rule in feature.md and no entry removes it.`));
+        }
+      }
     }
     for (const line of p.badQuestionLines) {
       findings.push(finding(file, 'Open questions', 'question-format', 'error', `"${line}" is not "None" or a question like "- Q1. Text".`));
@@ -232,6 +329,7 @@ export function checkProject(root, opts = {}) {
       findings.push(finding('app.md', name, 'app-section', 'error', `Missing section "## ${name}".`));
     }
   }
+  findings.push(...checkEntries(root, 'history', false).findings);
   findings.push(...checkFeatures(root, opts));
   return findings;
 }
