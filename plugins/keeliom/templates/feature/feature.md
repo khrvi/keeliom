@@ -1,29 +1,18 @@
-# F0001 — TBD — feature name
+# TBD — feature name
 
-Status: draft
-Source: TBD — brief.md, a ticket ID, a URL, plans/<file>.md, or code:<path>
+Status: planned
+Code: TBD — paths or globs, comma-separated; required when live
 
 ## Overview
 
 TBD — a short paragraph: what the feature does and why.
 
-## Description
+## Rules
 
 ### TBD — topic
 
-TBD — what the user experiences.
-
-## Out of scope
-
-- TBD — excluded work, with the owning feature when one exists.
-
-## Decisions
-
-| ID | Decision | Source | Status |
-|---|---|---|---|
-| D1 | TBD | TBD | assumed |
+- R1. TBD — an observable result: a value, a status or error code, a message, a visible state. [YYYY-MM-DD-slug]
 
 ## Open questions
 
-- Q1. TBD
-  Recommendation: TBD. Owner: TBD.
+None

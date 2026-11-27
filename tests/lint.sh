@@ -35,103 +35,113 @@ assert_relative_paths_resolve() {
 
 # --- privacy
 
-assert_no_grep '/Users[/]' "$root/README.md" "$root/docs" "$root/plugins" "$root/examples" "$root/tests/fixtures"
-assert_relative_paths_resolve "$root/plugins" "$root/examples" "$root/tests/fixtures"
+assert_no_grep '/Users[/]' "$root/README.md" "$root/docs" "$root/plugins" "$root/examples" "$root/tests"
+assert_relative_paths_resolve "$root/plugins" "$root/examples" "$root/tests/check"
 
 # --- rules
 
 rules="$root/plugins/keeliom/rules/RULES.md"
 assert_file "$rules"
-for heading in 'Project layout' 'Language' 'Plans' 'app\.md' 'feature\.md' 'spec\.md' \
-  'Change entries' 'Statuses' 'Version' 'Project instructions'; do
+for heading in 'Project layout' 'Language' 'app\.md' 'feature\.md' 'History entries' \
+  'What gets an entry' 'Statuses' 'Version' 'Project instructions'; do
   assert_grep "^## $heading\$" "$rules"
 done
-assert_grep '\| ID \| Decision \| Source \| Status \|' "$rules"
-assert_grep '\| Capability \| Owner \| Notes \|' "$rules"
-assert_grep 'replaced by D<n>' "$rules"
 
-# The Version section is the one place allowed to name KEELIOM_VERSION.
-rules_body=""
-if [ -f "$rules" ]; then
-  rules_body=$(awk '/^## Version$/{skip=1; next} /^## /{skip=0} !skip' "$rules")
-else
-  fail "missing RULES.md, cannot scan for removed fields"
+# --- check codes
+
+# Every code in CHECK.md is emitted by check.mjs, and the reverse.
+# check.mjs passes the code to `finding(path, section, code, severity, …)`
+# or to `add(section, code, …)`.
+check_doc="$root/plugins/keeliom/rules/CHECK.md"
+check_js="$root/plugins/keeliom/scripts/check.mjs"
+assert_file "$check_doc"
+assert_file "$check_js"
+doc_codes=$(grep -oE '\[[a-z-]+\]' "$check_doc" 2>/dev/null | tr -d '[]' | sort -u)
+js_codes=$({
+  grep -oE "'[a-z]+(-[a-z]+)*', '(error|warn)'" "$check_js" | sed -E "s/^'([a-z-]+)'.*/\1/"
+  grep -oE "add\('[A-Za-z ]+', '[a-z]+(-[a-z]+)*'" "$check_js" | sed -E "s/.*, '([a-z-]+)'$/\1/"
+} 2>/dev/null | sort -u)
+if [ -z "$js_codes" ]; then
+  fail "found no finding codes in check.mjs"
 fi
-if printf '%s\n' "$rules_body" | grep -Eq 'in_progress|Before:|After:|Corrects|Release:|KEELIOM_VERSION'; then
-  fail "RULES.md outside §Version names a removed field"
-else
-  pass "RULES.md outside §Version names no removed field"
-fi
+code_gaps=0
+for code in $doc_codes; do
+  if ! printf '%s\n' "$js_codes" | grep -qx -- "$code"; then
+    fail "CHECK.md lists [$code], which check.mjs never emits"
+    code_gaps=$((code_gaps + 1))
+  fi
+done
+for code in $js_codes; do
+  if ! printf '%s\n' "$doc_codes" | grep -qx -- "$code"; then
+    fail "check.mjs emits [$code], which CHECK.md does not list"
+    code_gaps=$((code_gaps + 1))
+  fi
+done
+[ "$code_gaps" -eq 0 ] && [ -n "$js_codes" ] && pass "CHECK.md and check.mjs list the same $(printf '%s\n' "$js_codes" | wc -l | tr -d ' ') codes"
+for flag in '--root' '--feature' '--diff' '--summary' '--tests' '--version'; do
+  assert_grep "\`$flag" "$check_doc"
+done
 
 # --- templates
 
+# Templates hold placeholders, so check.mjs does not run on them.
+# The example project proves the format end to end.
 app_tpl="$root/plugins/keeliom/templates/app.md"
 assert_file "$app_tpl"
-assert_grep '^Keeliom: 0\.5\.0$' "$app_tpl"
-assert_grep '^Status: draft$' "$app_tpl"
+assert_grep '^Keeliom: 1\.0$' "$app_tpl"
 assert_grep '^Language: English$' "$app_tpl"
-for heading in 'One-liner' 'Users' 'Scope' 'Non-goals' 'Glossary' 'Invariants' \
-  'Stack' 'Roles' 'Data model' 'Capabilities'; do
-  assert_grep "^## $heading\$" "$app_tpl"
-done
-assert_no_grep '^## Jobs$|^## API conventions$' "$app_tpl"
+assert_grep '^## Overview$' "$app_tpl"
+assert_grep '^## Glossary$' "$app_tpl"
 
 feature_tpl="$root/plugins/keeliom/templates/feature/feature.md"
 assert_file "$feature_tpl"
-assert_grep '^Status: draft$' "$feature_tpl"
-assert_grep '^Source: TBD' "$feature_tpl"
-for heading in 'Overview' 'Description' 'Out of scope' 'Decisions' 'Open questions'; do
-  assert_grep "^## $heading\$" "$feature_tpl"
+for pattern in '^Status: ' '^Code:' '^## Overview$' '^## Rules$' '^## Open questions$'; do
+  assert_grep "$pattern" "$feature_tpl"
 done
-assert_no_grep '^## Why$|^## Acceptance$|^## Tasks$|^Release:' "$feature_tpl"
 
-spec_tpl="$root/plugins/keeliom/templates/feature/spec.md"
-assert_file "$spec_tpl"
-assert_grep '^Depends on: None$' "$spec_tpl"
-assert_grep '^## Rules$' "$spec_tpl"
-assert_grep '^- R1\. TBD' "$spec_tpl"
-
-entry_tpl="$root/plugins/keeliom/templates/feature/changes/0001-initial.md"
+entry_tpl="$root/plugins/keeliom/templates/feature/history/entry.md"
 assert_file "$entry_tpl"
-assert_no_grep 'Keeliom:' "$entry_tpl"
-entry_fields=$(grep -cE '^- (Date|Reason|Changed|Decisions|Source):' "$entry_tpl")
-entry_keys=$(grep -cE '^- [A-Za-z]+:' "$entry_tpl")
-if [ "$entry_fields" -eq 5 ] && [ "$entry_keys" -eq 5 ]; then
-  pass "initial entry has exactly the five fields"
-else
-  fail "initial entry has $entry_fields field lines and $entry_keys bullet keys; expected 5 and 5"
-fi
+for pattern in '^Date: ' '^Reason: ' '^Sources: ' '^## Changed$' '^## Why$'; do
+  assert_grep "$pattern" "$entry_tpl"
+done
 
 block_tpl="$root/plugins/keeliom/templates/keeliom-block.md"
 assert_file "$block_tpl"
-if [ "$(head -n 1 "$block_tpl")" = '<!-- keeliom:start -->' ]; then
+if [ "$(head -n 1 "$block_tpl" 2>/dev/null)" = '<!-- keeliom:start -->' ]; then
   pass "block starts with the start marker"
 else
   fail "block does not start with <!-- keeliom:start -->"
 fi
-if [ "$(tail -n 1 "$block_tpl")" = '<!-- keeliom:end -->' ]; then
+if [ "$(tail -n 1 "$block_tpl" 2>/dev/null)" = '<!-- keeliom:end -->' ]; then
   pass "block ends with the end marker"
 else
   fail "block does not end with <!-- keeliom:end -->"
 fi
-block_lines=$(wc -l <"$block_tpl" | tr -d ' ')
-if [ "$block_lines" -le 15 ]; then
-  pass "block is $block_lines lines"
-else
-  fail "block is $block_lines lines; expected at most 15"
-fi
-assert_grep 'https://github\.com/khrvi/keeliom/blob/v0\.5\.0/plugins/keeliom/rules/RULES\.md' "$block_tpl"
+assert_grep '`app\.md`' "$block_tpl"
+assert_grep '`feature\.md`' "$block_tpl"
+assert_grep '/keeliom:sync' "$block_tpl"
+assert_grep 'node \.keeliom/check\.mjs' "$block_tpl"
+assert_grep 'https://github\.com/khrvi/keeliom/blob/v1\.0\.0/plugins/keeliom/rules/RULES\.md' "$block_tpl"
 
+assert_no_file "$root/plugins/keeliom/templates/feature/spec.md"
+assert_no_file "$root/plugins/keeliom/templates/feature/changes"
 assert_no_file "$root/plugins/keeliom/templates/RULES.md"
 assert_no_file "$root/plugins/keeliom/templates/CHECK.md"
 assert_no_file "$root/plugins/keeliom/templates/KEELIOM_VERSION"
+assert_no_file "$root/tests/fixtures"
+assert_no_file "$root/tests/run.sh"
+
+# --- removed terms
+
+# Task 14 widens this to all of plugins/ once the skills are rewritten.
+assert_no_grep 'spec\.md|STATUS\.md|Depends on|Capabilities' \
+  "$root/plugins/keeliom/rules" "$root/plugins/keeliom/templates"
 
 # --- skills
 
 assert_file "$root/plugins/keeliom/skills/check/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/setup/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/feature/SKILL.md"
-assert_grep '^## Plan input$' "$root/plugins/keeliom/skills/feature/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/migrate/SKILL.md"
 assert_no_file "$root/plugins/keeliom/skills/review-project"
 assert_no_file "$root/plugins/keeliom/skills/upgrade"
@@ -175,20 +185,21 @@ assert_no_grep 'bootstrap|create-feature|change-feature|import-feature|review-pr
   "$root/README.md" "$root"/docs/*.md "$root/plugins/keeliom/README.md"
 assert_links_resolve "$root/README.md" "$root"/docs/*.md
 
-docs_skill_lines=$(grep -cE '^- `(setup|feature|check|migrate)`' "$root/README.md")
-if [ "$docs_skill_lines" -eq 4 ]; then
-  pass "README lists exactly the four skills"
-else
-  fail "README lists $docs_skill_lines skill bullets; expected 4"
-fi
-
-assert_grep '^- \*\*Date:\*\* 2026-11-26$' "$root/README.md"
-assert_grep '^## Flow v0\.5$' "$root/README.md"
-assert_grep '^- \*\*v0\.5\*\* — whole-plan generation, capability ownership, deeper spec checks$' "$root/README.md"
-assert_no_grep 'write a 0\.4 file into an older project' "$root/plugins/keeliom/skills/setup/SKILL.md"
-
 # --- version
 
-assert_grep '"version": "0\.5\.0"' "$root/plugins/keeliom/.claude-plugin/plugin.json"
+# plugin.json, check.mjs VERSION and the README carry the full version.
+# The app template carries its major.minor form.
+plugin_version=$(sed -nE 's/.*"version": "([0-9.]+)".*/\1/p' "$root/plugins/keeliom/.claude-plugin/plugin.json")
+script_version=$(sed -nE "s/^export const VERSION = '([0-9.]+)';/\1/p" "$check_js")
+readme_version=$(sed -nE 's/^- \*\*Version:\*\* ([0-9.]+)$/\1/p' "$root/README.md")
+readme_status=$(sed -nE 's/^- \*\*Status:\*\* v([0-9.]+)$/\1/p' "$root/README.md")
+template_version=$(sed -nE 's/^Keeliom: ([0-9.]+)$/\1/p' "$app_tpl" 2>/dev/null)
+if [ -n "$plugin_version" ] && [ "$plugin_version" = "$script_version" ] &&
+  [ "$plugin_version" = "$readme_version" ] && [ "$plugin_version" = "$readme_status" ] &&
+  [ "${plugin_version%.*}" = "$template_version" ]; then
+  pass "version $plugin_version matches in plugin.json, check.mjs, README and the app template"
+else
+  fail "versions differ: plugin.json '$plugin_version', check.mjs '$script_version', README '$readme_version'/'v$readme_status', app template '$template_version'"
+fi
 
 finish

@@ -1,3 +1,0 @@
-# Expected findings
-
-- K4
