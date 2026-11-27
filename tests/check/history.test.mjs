@@ -122,7 +122,8 @@ test('rule names missing entry', () => {
 test('rule entry is looked up in its own feature', () => {
   // F0002 cites 2026-11-07-trim-title, which exists only in F0001's history.
   const root = project({
-    'features/F0002-edit-book/feature.md': TRIMMED_FEATURE,
+    'features/F0002-edit-book/feature.md': TRIMMED_FEATURE.replace('Code: src/books.js', 'Code: src/edit.js'),
+    'src/edit.js': 'export {};\n',
     'features/F0002-edit-book/history/2026-10-30-created.md': CREATED_ENTRY,
   });
   assert.deepEqual(brief(checkProject(root)), [['features/F0002-edit-book/feature.md', 'rule-entry', 'error']]);
@@ -164,7 +165,8 @@ test('root history entry with prose under Changed', () => {
 test('--feature filter keeps only that feature history', () => {
   const root = project({
     [ENTRY]: TRIM_ENTRY.replace('Reason: confirmed', 'Reason: approved'),
-    'features/F0002-edit-book/feature.md': BASE_FEATURE,
+    'features/F0002-edit-book/feature.md': BASE_FEATURE.replace('Code: src/books.js', 'Code: src/edit.js'),
+    'src/edit.js': 'export {};\n',
     'features/F0002-edit-book/history/2026-10-30-created.md': CREATED_ENTRY,
   });
   assert.deepEqual(brief(checkProject(root)), [[ENTRY, 'entry-reason', 'error']]);

@@ -75,7 +75,8 @@ for (const [name, from, to, quoted] of [
 test('deprecated with an existing target passes', () => {
   const root = project({
     [FILE]: BASE_FEATURE.replace('Status: live', 'Status: deprecated\nReplaced by: F0002'),
-    'features/F0002-add-books/feature.md': BASE_FEATURE,
+    'features/F0002-add-books/feature.md': BASE_FEATURE.replace('Code: src/books.js', 'Code: src/add-books.js'),
+    'src/add-books.js': 'export {};\n',
     'features/F0002-add-books/history/2026-10-30-created.md': CREATED_ENTRY,
   });
   assert.deepEqual(checkProject(root), []);
@@ -165,7 +166,8 @@ test('--feature filter', () => {
   const good = BASE_FEATURE.replace('two fields: title and ISBN.', 'two fields, as in F0001 R2.');
   const root = project({
     [FILE]: BASE_FEATURE.replace('Status: live', 'Status: ready'),
-    'features/F0002-edit-book/feature.md': good,
+    'features/F0002-edit-book/feature.md': good.replace('Code: src/books.js', 'Code: src/edit.js'),
+    'src/edit.js': 'export {};\n',
     'features/F0002-edit-book/history/2026-10-30-created.md': CREATED_ENTRY,
   });
   assert.deepEqual(brief(checkProject(root)), [[FILE, 'feature-header', 'error']]);

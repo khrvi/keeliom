@@ -268,10 +268,82 @@ function checkFeatures(root, opts) {
       }
     });
   }
+  findings.push(...checkCode(root, features));
 
   if (!opts.feature) return findings;
   const mine = features.filter((f) => `F${f.number}` === opts.feature).map((f) => f.path);
   return findings.filter((x) => mine.some((p) => x.path === p || x.path.startsWith(`${p}/`)));
+}
+
+const GLOB_TOKENS = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' };
+const globCache = new Map();
+
+// `**` spans directories; `*` and `?` stay in one segment. A pattern with no
+// glob characters matches itself and every file under it.
+export function matchGlob(pattern, path) {
+  let re = globCache.get(pattern);
+  if (!re) {
+    const p = pattern.replace(/\/+$/, '');
+    const body = p.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (t) => GLOB_TOKENS[t] ?? `\\${t}`);
+    re = new RegExp(/[*?]/.test(p) ? `^${body}$` : `^${body}(?:/.*)?$`);
+    globCache.set(pattern, re);
+  }
+  return re.test(path);
+}
+
+const SKIP_DIRS = new Set(['.git', 'node_modules']);
+
+// Every file under `root` as a relative POSIX path, without `.git`,
+// `node_modules` and the top-level `features/`.
+export function listFiles(root) {
+  const out = [];
+  const walk = (rel) => {
+    for (const ent of readdirSync(rel ? join(root, rel) : root, { withFileTypes: true })) {
+      const path = rel ? `${rel}/${ent.name}` : ent.name;
+      if (ent.isDirectory()) {
+        if (!SKIP_DIRS.has(ent.name) && path !== 'features') walk(path);
+      } else {
+        out.push(path);
+      }
+    }
+  };
+  walk('');
+  return out.sort(byKey);
+}
+
+// A live feature's Code entries must each match a file. A file matched by
+// features with different numbers is a warning on each of them.
+function checkCode(root, features) {
+  const coded = features.filter((f) => f.parsed && f.parsed.code.length > 0);
+  if (coded.length === 0) return [];
+  const files = listFiles(root);
+  const findings = [];
+  const owners = new Map();
+  for (const f of coded) {
+    const file = `${f.path}/feature.md`;
+    for (const pattern of f.parsed.code) {
+      const hits = files.filter((path) => matchGlob(pattern, path));
+      if (hits.length === 0 && f.parsed.status === 'live') {
+        findings.push(finding(file, 'header', 'code-missing', 'error', `Code "${pattern}" matches no file.`));
+      }
+      for (const path of hits) {
+        if (!owners.has(path)) owners.set(path, new Map());
+        const byNumber = owners.get(path);
+        if (!byNumber.has(f.number)) byNumber.set(f.number, new Set());
+        byNumber.get(f.number).add(f);
+      }
+    }
+  }
+  for (const [path, byNumber] of owners) {
+    if (byNumber.size < 2) continue;
+    for (const [number, set] of byNumber) {
+      const others = [...byNumber.keys()].filter((n) => n !== number).map((n) => `F${n}`).join(', ');
+      for (const f of set) {
+        findings.push(finding(`${f.path}/feature.md`, 'header', 'code-shared', 'warn', `File "${path}" is also in the Code of ${others}.`));
+      }
+    }
+  }
+  return findings;
 }
 
 function readText(path) {
