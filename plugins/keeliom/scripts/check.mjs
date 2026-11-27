@@ -50,6 +50,7 @@ export function parseFeature(text) {
   const doc = parseDoc(text);
   const h = doc.headers;
   const f = {
+    title: doc.title,
     status: h.Status === undefined ? null : h.Status.trim(),
     code: (h.Code ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     replacedBy: h['Replaced by'] === undefined ? null : h['Replaced by'].trim(),
@@ -425,6 +426,72 @@ export function diffFindings(root, base) {
   return findings;
 }
 
+// Feature folders with a well-formed name and a feature.md, sorted by folder.
+function readFeatures(root) {
+  const dir = join(root, 'features');
+  if (!existsSync(dir)) return [];
+  const out = [];
+  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+    const m = ent.isDirectory() && FOLDER_RE.exec(ent.name);
+    if (!m) continue;
+    const text = readText(join(dir, ent.name, 'feature.md'));
+    if (text !== null) out.push({ folder: ent.name, number: m[1], parsed: parseFeature(text) });
+  }
+  return out.sort((a, b) => byKey(a.folder, b.folder));
+}
+
+// A Markdown table with one row per feature. Reason counts come from the
+// feature's history entries.
+export function summaryTable(root) {
+  const rows = [
+    '| Feature | Status | Rules | Open questions | Confirmed | Inferred | Unknown |',
+    '| --- | --- | --- | --- | --- | --- | --- |',
+  ];
+  for (const f of readFeatures(root)) {
+    const counts = { confirmed: 0, inferred: 0, unknown: 0 };
+    const dir = join(root, 'features', f.folder, 'history');
+    if (existsSync(dir)) {
+      for (const ent of readdirSync(dir, { withFileTypes: true })) {
+        if (!ent.isFile() || !ENTRY_NAME_RE.test(ent.name)) continue;
+        const reason = parseEntry(ent.name, readFileSync(join(dir, ent.name), 'utf8')).reason;
+        if (reason in counts) counts[reason]++;
+      }
+    }
+    const p = f.parsed;
+    const cells = [
+      `F${f.number} ${p.title ?? ''}`.trim(),
+      p.status ?? '',
+      p.rules.length,
+      p.questions.length,
+      counts.confirmed,
+      counts.inferred,
+      counts.unknown,
+    ];
+    rows.push(`| ${cells.join(' | ')} |`);
+  }
+  return rows.join('\n');
+}
+
+// A warning for each rule that no file matching `glob` cites as `F00xx R<n>`.
+export function testFindings(root, glob) {
+  const cited = new Set();
+  for (const path of listFiles(root).filter((p) => matchGlob(glob, p))) {
+    for (const c of readFileSync(join(root, path), 'utf8').matchAll(CITE_RE)) cited.add(`F${c[1]} R${Number(c[2])}`);
+  }
+  const findings = [];
+  for (const f of readFeatures(root)) {
+    for (const rule of f.parsed.rules) {
+      const cite = `F${f.number} R${rule.id}`;
+      if (!cited.has(cite)) {
+        findings.push(
+          finding(`features/${f.folder}/feature.md`, 'Rules', 'rule-untested', 'warn', `Rule "R${rule.id}" has no test that cites "${cite}".`),
+        );
+      }
+    }
+  }
+  return findings;
+}
+
 function readText(path) {
   return existsSync(path) ? readFileSync(path, 'utf8') : null;
 }
@@ -518,15 +585,23 @@ export function main(argv) {
       return 2;
     }
   }
+  const root = resolve(opts.root);
   let findings;
   try {
-    findings = checkProject(resolve(opts.root), { feature: opts.feature, diff: opts.diff });
+    findings = checkProject(root, { feature: opts.feature, diff: opts.diff });
   } catch (err) {
     if (!(err instanceof UsageError)) throw err;
     console.error(`usage error: ${err.message}`);
     return 2;
   }
+  // A project on another Keeliom version gets only the version finding.
+  const sameVersion = !findings.some((f) => f.code === 'version');
+  if (opts.tests !== undefined && sameVersion) {
+    const mine = (x) => !opts.feature || x.path.startsWith(`features/${opts.feature}-`);
+    findings.push(...testFindings(root, opts.tests).filter(mine));
+  }
   console.log(formatFindings(findings));
+  if (opts.summary && sameVersion) console.log(`\n${summaryTable(root)}`);
   return findings.some((f) => f.severity === 'error') ? 1 : 0;
 }
 
