@@ -207,6 +207,87 @@ scenario_feature_change() {
   fi
 }
 
+scenario_sync_branch() {
+  local dir="$tmp/sync_branch"
+  local history=features/F0001-add-book/history
+  bash "$root/tests/repos/make-library.sh" --with-keeliom "$dir"
+  git -C "$dir" switch -q dup-isbn
+
+  find "$dir/$history" -type f -name '*.md' | sort >"$tmp/sync_branch.entries.before"
+  sed -nE 's/^- R([0-9]+)\..*/\1/p' "$dir/features/F0001-add-book/feature.md" \
+    >"$tmp/sync_branch.ids.before"
+
+  run_skill "$dir" '/keeliom:sync unattended' >"$tmp/sync_branch.out" 2>&1
+
+  find "$dir/$history" -type f -name '*.md' | sort >"$tmp/sync_branch.entries.after"
+  comm -13 "$tmp/sync_branch.entries.before" "$tmp/sync_branch.entries.after" \
+    >"$tmp/sync_branch.entries.new"
+  local new_count entry
+  new_count=$(wc -l <"$tmp/sync_branch.entries.new" | tr -d ' ')
+  entry=$(head -n 1 "$tmp/sync_branch.entries.new")
+  if [ "$new_count" -eq 1 ] && [ -n "$entry" ]; then
+    pass "sync_branch: exactly one new history entry"
+    assert_grep 'LIB-9' "$entry"
+    assert_grep '^Reason: confirmed$' "$entry"
+    assert_grep '^Confirmed by: ana$' "$entry"
+    assert_grep '^- (ADDED|CHANGED) R[0-9]+' "$entry"
+  else
+    fail "sync_branch: found $new_count new history entries"
+  fi
+
+  local id missing=0
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! grep -qE "^- R${id}\\." "$dir/features/F0001-add-book/feature.md"; then
+      fail "sync_branch: old rule R$id missing"
+      missing=$((missing + 1))
+    fi
+  done <"$tmp/sync_branch.ids.before"
+  if [ "$missing" -eq 0 ]; then
+    pass "sync_branch: every old rule ID remains"
+  fi
+  if git -C "$dir" diff --quiet -- src; then
+    pass "sync_branch: application code unchanged"
+  else
+    fail "sync_branch: application code changed"
+  fi
+
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/sync_branch.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "sync_branch: check exits 0"
+  else
+    fail "sync_branch: check exits $check_rc"
+  fi
+
+  if [ "$new_count" -ne 1 ] || [ "$check_rc" -ne 0 ]; then
+    sed 's/^/    /' "$tmp/sync_branch.out" | head -100
+    find "$dir/features" -maxdepth 4 -type f -print | sort
+    sed 's/^/    /' "$tmp/sync_branch.check.out" | head -60
+  fi
+}
+
+scenario_sync_refactor_only() {
+  local dir="$tmp/sync_refactor_only"
+  bash "$root/tests/repos/make-library.sh" --with-keeliom "$dir"
+
+  run_skill "$dir" '/keeliom:sync range=refactor~1..refactor unattended' \
+    >"$tmp/sync_refactor_only.out" 2>&1
+
+  local status
+  status=$(git -C "$dir" status --porcelain)
+  if [ -z "$status" ]; then
+    pass "sync_refactor_only: no file changed"
+  else
+    fail "sync_refactor_only: files changed"
+    printf '%s\n' "$status" | sed 's/^/    /'
+  fi
+  assert_grep '[Nn]o behavior(al)? change' "$tmp/sync_refactor_only.out"
+  if [ -n "$status" ] || ! grep -Eq '[Nn]o behavior(al)? change' "$tmp/sync_refactor_only.out"; then
+    sed 's/^/    /' "$tmp/sync_refactor_only.out" | head -100
+  fi
+}
+
 if [ $# -gt 1 ]; then
   echo "usage: bash tests/skills.sh [scenario]" >&2
   exit 2
