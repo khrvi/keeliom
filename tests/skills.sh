@@ -77,6 +77,136 @@ scenario_check_reports_errors() {
   fi
 }
 
+prepare_setup_only() {
+  local dir=$1
+  mkdir -p "$dir/features" "$dir/.keeliom"
+  cp "$root/plugins/keeliom/templates/app.md" "$dir/app.md"
+  cp "$root/plugins/keeliom/scripts/check.mjs" "$dir/.keeliom/check.mjs"
+}
+
+scenario_feature_new_unattended() {
+  local dir="$tmp/feature_new_unattended"
+  prepare_setup_only "$dir"
+
+  run_skill "$dir" '/keeliom:feature unattended Readers can mark a book as lent to a friend; whether to notify the friend is undecided' \
+    >"$tmp/feature_new_unattended.out" 2>&1
+
+  local count feature_dir feature entry
+  count=$(find "$dir/features" -mindepth 1 -maxdepth 1 -type d -name 'F0001-*' | wc -l | tr -d ' ')
+  feature_dir=$(find "$dir/features" -mindepth 1 -maxdepth 1 -type d -name 'F0001-*' | head -n 1)
+  if [ "$count" -eq 1 ] && [ -n "$feature_dir" ]; then
+    pass "feature_new_unattended: one F0001 feature"
+  else
+    fail "feature_new_unattended: found $count F0001 folders"
+    sed 's/^/    /' "$tmp/feature_new_unattended.out" | head -80
+    find "$dir" -maxdepth 4 -type f -print | sort
+    return
+  fi
+
+  feature="$feature_dir/feature.md"
+  assert_file "$feature"
+  assert_no_file "$feature_dir/spec.md"
+  assert_no_file "$feature_dir/changes"
+  assert_no_file "$dir/STATUS.md"
+  assert_no_file "$dir/changes"
+  if [ -f "$feature" ]; then
+    assert_grep '^Status: planned$' "$feature"
+    assert_grep '^- Q[0-9]+\.' "$feature"
+  fi
+
+  entry=$(find "$feature_dir/history" -type f -name '*-created.md' 2>/dev/null | head -n 1)
+  count=$(find "$feature_dir/history" -type f -name '*-created.md' 2>/dev/null | wc -l | tr -d ' ')
+  if [ "$count" -eq 1 ] && [ -n "$entry" ]; then
+    pass "feature_new_unattended: one created history entry"
+    assert_no_grep '^Reason: confirmed$' "$entry"
+  else
+    fail "feature_new_unattended: found $count created entries"
+    find "$feature_dir" -maxdepth 3 -type f -print | sort
+  fi
+
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/feature_new_unattended.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "feature_new_unattended: check exits 0"
+  else
+    fail "feature_new_unattended: check exits $check_rc"
+    sed 's/^/    /' "$tmp/feature_new_unattended.check.out" | head -60
+  fi
+}
+
+scenario_feature_change() {
+  local dir="$tmp/feature_change"
+  local history=features/F0001-add-book/history
+  cp -R "$root/examples/generic-app" "$dir"
+  mkdir -p "$dir/.keeliom"
+  cp "$root/plugins/keeliom/scripts/check.mjs" "$dir/.keeliom/check.mjs"
+  git -C "$dir" init -q
+  git -C "$dir" add -A
+  git -C "$dir" -c user.email=test@example.com -c user.name=test commit -qm init
+
+  find "$dir/$history" -type f -name '*.md' | sort >"$tmp/feature_change.entries.before"
+  sed -nE 's/^- R([0-9]+)\..*/\1/p' "$dir/features/F0001-add-book/feature.md" \
+    >"$tmp/feature_change.ids.before"
+
+  run_skill "$dir" '/keeliom:feature F0001 ISBN becomes required, decided by owner ana' \
+    >"$tmp/feature_change.out" 2>&1
+
+  find "$dir/$history" -type f -name '*.md' | sort >"$tmp/feature_change.entries.after"
+  comm -13 "$tmp/feature_change.entries.before" "$tmp/feature_change.entries.after" \
+    >"$tmp/feature_change.entries.new"
+  local new_count entry
+  new_count=$(wc -l <"$tmp/feature_change.entries.new" | tr -d ' ')
+  entry=$(head -n 1 "$tmp/feature_change.entries.new")
+  if [ "$new_count" -eq 1 ] && [ -n "$entry" ]; then
+    pass "feature_change: exactly one new history entry"
+    assert_grep '^Reason: confirmed$' "$entry"
+    assert_grep '^Confirmed by: ana$' "$entry"
+    assert_grep '^- (ADDED|CHANGED) R[0-9]+' "$entry"
+  else
+    fail "feature_change: found $new_count new history entries"
+  fi
+
+  local history_status line bad=0
+  history_status=$(git -C "$dir" status --porcelain -- "$history")
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case "$line" in
+      '?? '*) ;;
+      *) bad=$((bad + 1)); fail "feature_change: old history changed: $line" ;;
+    esac
+  done <<<"$history_status"
+  if [ "$bad" -eq 0 ]; then
+    pass "feature_change: old history files unchanged"
+  fi
+
+  local id missing=0
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    if ! grep -qE "^- R${id}\\." "$dir/features/F0001-add-book/feature.md"; then
+      fail "feature_change: old rule R$id missing"
+      missing=$((missing + 1))
+    fi
+  done <"$tmp/feature_change.ids.before"
+  if [ "$missing" -eq 0 ]; then
+    pass "feature_change: every old rule ID remains"
+  fi
+
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/feature_change.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "feature_change: check exits 0"
+  else
+    fail "feature_change: check exits $check_rc"
+    sed 's/^/    /' "$tmp/feature_change.check.out" | head -60
+  fi
+
+  if [ "$new_count" -ne 1 ] || [ "$check_rc" -ne 0 ]; then
+    sed 's/^/    /' "$tmp/feature_change.out" | head -80
+    printf '%s\n' "$history_status" | sed 's/^/    /'
+    find "$dir/$history" -maxdepth 1 -type f -print | sort
+  fi
+}
+
 if [ $# -gt 1 ]; then
   echo "usage: bash tests/skills.sh [scenario]" >&2
   exit 2
