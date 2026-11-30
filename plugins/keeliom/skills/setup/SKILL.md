@@ -1,82 +1,132 @@
 ---
 name: setup
-description: Set up Keeliom in a new or existing project, or import existing features from code.
+description: Set up Keeliom or restore feature history from existing code.
 ---
 
 # Setup
 
-## Input
+For a new project, create only the minimal project files. For an existing code
+project, propose its features before restoring their behavior and reasons.
 
-- `mode=new` or `mode=existing`. Without a mode, use `existing` when there is
-  an `app.md` or the project has code (`RULES.md §Project layout`), and `new`
-  otherwise.
-- `import=<capability>`: import one capability that exists in code.
+## Inputs
 
-## Read first
+- No mode: use an existing app or application code to select restore. Use a new
+  project when both are absent.
+- `mode=new` and `mode=existing` select the flow explicitly.
+- `unattended`: do not ask questions. Stop after the restore proposal unless
+  `continue` is present.
+- `feature=F00xx`: restore one proposed feature.
+- `continue`: restore all remaining features in number order.
+- `since=YYYY-MM-DD`: restrict history search to that date and later. With no
+  date, search all available history.
 
-1. `${CLAUDE_PLUGIN_ROOT}/rules/RULES.md`
-2. `${CLAUDE_PLUGIN_ROOT}/templates/app.md`
-3. `${CLAUDE_PLUGIN_ROOT}/templates/keeliom-block.md`
-4. `${CLAUDE_PLUGIN_ROOT}/templates/feature/feature.md`,
-   `${CLAUDE_PLUGIN_ROOT}/templates/feature/spec.md` and
-   `${CLAUDE_PLUGIN_ROOT}/templates/feature/changes/0001-initial.md`
-5. In existing mode, the code
+Read `${CLAUDE_PLUGIN_ROOT}/rules/RULES.md` first. An older project needs
+`migrate`. A newer project needs a plugin update. Stop in either case without
+changing project files.
 
-## Version
+## Minimal setup
 
-Compare `app.md` `Keeliom:` with the plugin version in
-`${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`, ignoring the patch, as
-`RULES.md §Version` says.
+Use these steps for both flows.
 
-- No `app.md`: skip the version check. Use the input mode, or the default in
-  `Input`.
-- Project older, including a project with the version file and no `Keeliom:`
-  header: print `Migration required: run the migrate skill.` and stop. Never
-  write current template files into an older project.
-- Project newer: print
-  `Plugin is older than the project: update the keeliom plugin.` and stop.
+1. Copy `${CLAUDE_PLUGIN_ROOT}/templates/app.md` to `app.md` when it does not
+   exist. For an existing project, fill `Overview` and `Glossary` from code and
+   documentation. Empty sections are acceptable when no source supplies facts.
+2. Ask only about template `TBD` values in interactive mode. In unattended
+   mode, leave those values unchanged and list them in the response.
+3. Create `features/`.
+4. Create `.keeliom/`, then copy the script as separate commands:
 
-## New project
+   ```bash
+   mkdir -p .keeliom
+   cp "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" .keeliom/check.mjs
+   ```
 
-1. Copy `templates/app.md` to `app.md`. Keep `Status: draft` and
-   `Language: English` unless the owner gave another language.
-2. Ask for the facts the template marks `TBD`: name, one line, users, scope,
-   non-goals, glossary, invariants, stack, roles and data model. Ask only for
-   the missing ones. Without an interactive session, keep the `TBD` markers
-   and list the questions in the final message.
-3. Create `features/` and `changes/`.
-4. Write the Keeliom block (below).
-5. Do not create `RULES.md`, `CHECK.md` or a version file. The plugin owns
-   them.
+   The copied file must match the plugin source byte for byte.
+5. Copy `${CLAUDE_PLUGIN_ROOT}/templates/keeliom-block.md` into `CLAUDE.md`
+   and `AGENTS.md`:
+   - With `<!-- keeliom:start -->` and `<!-- keeliom:end -->`, replace only
+     that complete block, including the markers.
+   - Without markers, append the block after one blank line.
+   - Preserve all text outside the markers.
+   - Run no action that can duplicate the block. A second setup run must leave
+     one block in each file.
+6. Never write current template files into an older project. Do not generate a
+   status report or a second rule file for a feature.
 
-## Existing project
+## Restore step A: propose features
 
-1. Read the code and the existing docs.
-2. When `app.md` is missing, fill it from the code using the template shape.
-   When `app.md` exists, keep its content and only add a section the owner
-   asks for. Add `Repositories` with one row per repository: path, role,
-   language, test commands and notes.
-3. Create `features/` and `changes/` when missing.
-4. Write the Keeliom block.
-5. Import a feature only on request, or when `import=` names a capability.
-   One feature per capability. `feature.md` describes the current behavior in
-   plain language. `spec.md` holds the rules with `R<n>` IDs.
-   `changes/0001-initial.md` has the five fields with `Source: code:<path>`.
-   Take the status from `RULES.md §Statuses`. Never mark imported code
-   `ready`.
+Inspect the code and existing documents. Group features by reader goal. Avoid
+folders based only on one class, route or implementation layer.
 
-## Keeliom block
+Propose a table with feature number, slug, one-line goal and Code paths or
+globs. Every proposed Code path must match existing source files.
 
-Write `templates/keeliom-block.md` into `CLAUDE.md` and `AGENTS.md`. Create a
-file when it is missing.
+In interactive mode, ask the user to confirm or edit the list before restoring
+history. In unattended mode:
 
-- When the file has `<!-- keeliom:start -->` and `<!-- keeliom:end -->`,
-  replace that range, including both markers, with the template.
-- Otherwise append the template with one blank line before it.
-- Leave every other line untouched.
-- Never write the block twice.
+1. Create each `features/F00xx-<slug>/feature.md`.
+2. Write its title, `Status: live` and `Code:` mapping.
+3. List the proposal and stop. Do not write rules or history unless `continue`
+   was supplied.
 
-## After
+## Restore step B: restore one feature
 
-Run `keeliom:check` once the project has a feature. Report what you created
-and what is still `TBD`.
+Select `feature=F00xx`, the next feature without history, or all remaining
+features with `continue`. Skip a feature whose `history/` already contains an
+entry. Preserve everything already restored.
+
+### Current behavior
+
+1. Read the feature's current Code files. Write the behavior that a reader can
+   observe now.
+2. Add `Overview`, grouped `Rules` and `Open questions` to its `feature.md`.
+   Use `Details` for supporting data, API or screen information.
+3. Number current rules from R1 unless existing history reserves higher IDs.
+   Give every rule an observable result.
+4. Keep `Status: live` and the confirmed Code mapping. Do not edit application
+   code.
+
+### Historical evidence
+
+Collect evidence oldest first for each Code path:
+
+1. Run `git log --follow` for that path. Group changes by merge commit or PR
+   number in the commit message. Remove duplicate commits found through several
+   paths. Honor `since` when present.
+2. When `gh` is authenticated and a PR is available, read its title, body and
+   review comments. Cite its number or URL.
+3. Read Jira tickets only through an available Jira tool. Read Slack messages
+   or design documents only when the user names those sources.
+4. Read each code diff before deciding whether behavior changed. A formatting,
+   rename or implementation-only change creates no history entry.
+
+Do not turn each commit into an entry automatically. Group one behavior change
+and its explanation. Use the group's change date in its history filename.
+Never name excluded implementation-only commits in another entry or its search
+notes. Name only the source categories and ranges searched, such as the git log
+and available PR messages for the Code paths.
+
+### Write history and citations
+
+For each behavior-changing group:
+
+1. Add `history/YYYY-MM-DD-<slug>.md` with the date, Changed deltas and Why.
+2. Use `confirmed` only when a source names who decided and states the reason.
+   Otherwise use `inferred` when a source supplies facts. Use `unknown` when no
+   source gives the reason. An unknown entry states what was searched.
+3. Cite the PR, ticket, commit or other source evidence. Use `Sources: None`
+   when nothing explains the change.
+4. Attach the latest relevant entry to every current rule it added or changed.
+   Keep later behavior intact when interpreting an older change.
+5. Represent behavior no longer present with a REMOVED delta. Never reuse its
+   rule ID.
+
+Rules with no identified later origin cite
+`<date of first commit touching Code>-restored`. List those current rules as
+ADDED in that restored entry. Do not add an entry for a refactor, formatting or
+Keeliom setup.
+
+## Finish
+
+Run `node .keeliom/check.mjs`. Print its output and fix every error before
+finishing. After one feature is restored, tell the user which feature is next.

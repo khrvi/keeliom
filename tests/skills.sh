@@ -288,6 +288,126 @@ scenario_sync_refactor_only() {
   fi
 }
 
+scenario_setup_new() {
+  local dir="$tmp/setup_new"
+  mkdir -p "$dir"
+
+  run_skill "$dir" '/keeliom:setup unattended' >"$tmp/setup_new-first.out" 2>&1
+  run_skill "$dir" '/keeliom:setup unattended' >"$tmp/setup_new-second.out" 2>&1
+
+  assert_file "$dir/app.md"
+  if [ -f "$dir/app.md" ]; then
+    assert_grep '^Keeliom: 1\.0$' "$dir/app.md"
+    assert_grep '^## Overview$' "$dir/app.md"
+    assert_grep '^## Glossary$' "$dir/app.md"
+  fi
+  if [ -d "$dir/features" ]; then
+    pass "setup_new: features directory exists"
+  else
+    fail "setup_new: features directory missing"
+  fi
+  assert_file "$dir/.keeliom/check.mjs"
+  if [ -f "$dir/.keeliom/check.mjs" ] &&
+    cmp -s "$root/plugins/keeliom/scripts/check.mjs" "$dir/.keeliom/check.mjs"; then
+    pass "setup_new: copied checker matches plugin"
+  else
+    fail "setup_new: copied checker differs from plugin"
+  fi
+
+  local file count
+  for file in CLAUDE.md AGENTS.md; do
+    assert_file "$dir/$file"
+    count=$(grep -c '<!-- keeliom:start -->' "$dir/$file" 2>/dev/null || true)
+    if [ "$count" -eq 1 ]; then
+      pass "setup_new: one block in $file after two runs"
+    else
+      fail "setup_new: found $count blocks in $file"
+    fi
+  done
+  assert_no_file "$dir/STATUS.md"
+  assert_no_file "$dir/changes"
+  assert_no_file "$dir/RULES.md"
+  assert_no_file "$dir/CHECK.md"
+  assert_no_file "$dir/KEELIOM_VERSION"
+
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/setup_new.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "setup_new: check exits 0"
+  else
+    fail "setup_new: check exits $check_rc"
+    sed 's/^/    /' "$tmp/setup_new.check.out" | head -60
+  fi
+
+  if [ ! -f "$dir/.keeliom/check.mjs" ] || [ "$check_rc" -ne 0 ]; then
+    sed 's/^/    /' "$tmp/setup_new-first.out" | head -60
+    sed 's/^/    /' "$tmp/setup_new-second.out" | head -60
+  fi
+}
+
+scenario_setup_restore() {
+  local dir="$tmp/setup_restore"
+  bash "$root/tests/repos/make-library.sh" "$dir"
+
+  run_skill "$dir" '/keeliom:setup unattended continue' \
+    >"$tmp/setup_restore.out" 2>&1
+
+  local feature
+  feature=$(find "$dir/features" -type f -name feature.md 2>/dev/null | head -n 1)
+  if [ -n "$feature" ]; then
+    pass "setup_restore: at least one feature document"
+    assert_grep '^Status: live$' "$feature"
+  else
+    fail "setup_restore: no feature document"
+    sed 's/^/    /' "$tmp/setup_restore.out" | head -100
+    find "$dir" -maxdepth 4 -type f -print | sort
+    return
+  fi
+
+  local entry reasoned='' unknown_title=0
+  while IFS= read -r entry; do
+    if [ -z "$reasoned" ] && grep -Eq '#12|LIB-7' "$entry" &&
+      grep -Eq '^Reason: (inferred|confirmed)$' "$entry"; then
+      reasoned=$entry
+    fi
+    if grep -q '^Reason: unknown$' "$entry" &&
+      grep -Eq '200|[Tt]itle.{0,40}([Ll]ength|[Ll]ong)' "$entry"; then
+      unknown_title=1
+    fi
+  done < <(find "$dir/features" -path '*/history/*.md' -type f | sort)
+
+  if [ -n "$reasoned" ]; then
+    pass "setup_restore: trim history has a source and inferred or confirmed reason"
+  else
+    fail "setup_restore: no sourced trim history with inferred or confirmed reason"
+  fi
+  if [ "$unknown_title" -eq 1 ]; then
+    pass "setup_restore: title-length history has unknown reason"
+  else
+    fail "setup_restore: no title-length entry with unknown reason"
+  fi
+  assert_no_grep 'Refactor' "$dir/features"
+  if git -C "$dir" diff --quiet -- src; then
+    pass "setup_restore: application code unchanged"
+  else
+    fail "setup_restore: application code changed"
+  fi
+
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/setup_restore.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "setup_restore: check exits 0"
+  else
+    fail "setup_restore: check exits $check_rc"
+  fi
+
+  if [ -z "$reasoned" ] || [ "$unknown_title" -ne 1 ] || [ "$check_rc" -ne 0 ]; then
+    sed 's/^/    /' "$tmp/setup_restore.out" | head -100
+    find "$dir/features" -path '*/history/*.md' -type f -print | sort
+    sed 's/^/    /' "$tmp/setup_restore.check.out" | head -60
+  fi
+}
+
 if [ $# -gt 1 ]; then
   echo "usage: bash tests/skills.sh [scenario]" >&2
   exit 2
