@@ -18,7 +18,7 @@ run_skill() {
         --add-dir "$root/plugins/keeliom" \
         --restricted --tools "Read,Write,Edit,Grep,Glob,Bash" \
         --permission-mode acceptEdits --permission-prompts host \
-        --allowedTools "Read Write Edit Grep Glob Bash(mkdir -p .keeliom) Bash(cp ${root}/plugins/keeliom/scripts/check.mjs .keeliom/check.mjs) Bash(node ${root}/plugins/keeliom/scripts/check.mjs --version) Bash(node .keeliom/check.mjs:*)"
+        --allowedTools "Read Write Edit Grep Glob Bash(mkdir -p .keeliom) Bash(cat \"${root}/plugins/keeliom/scripts/check.mjs\") Bash(cat ${root}/plugins/keeliom/scripts/check.mjs) Bash(node ${root}/plugins/keeliom/scripts/check.mjs --version) Bash(node .keeliom/check.mjs:*)"
   )
 }
 

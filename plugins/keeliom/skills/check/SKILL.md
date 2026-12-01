@@ -18,7 +18,7 @@ model reasoning.
    file exists. An unreadable or missing project script needs a refresh.
 3. Refresh when the project script is older or missing:
    - `mkdir -p .keeliom`
-   - `cp "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" .keeliom/check.mjs`
+   - `cat "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" > .keeliom/check.mjs`
    - Say that you copied `.keeliom/check.mjs`.
 
 Compare version numbers by their release order. Ignore build metadata in the

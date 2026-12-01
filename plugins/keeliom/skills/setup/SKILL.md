@@ -38,7 +38,7 @@ Use these steps for both flows.
 
    ```bash
    mkdir -p .keeliom
-   cp "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" .keeliom/check.mjs
+   cat "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" > .keeliom/check.mjs
    ```
 
    The copied file must match the plugin source byte for byte.
