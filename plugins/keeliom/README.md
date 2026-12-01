@@ -1,6 +1,6 @@
 # Keeliom plugin
 
-Keeliom spec framework plugin for Claude Code.
+Per-feature rules and the history of why they changed.
 
 ## Install
 
@@ -11,16 +11,23 @@ Keeliom spec framework plugin for Claude Code.
 
 ## Skills
 
-- `setup` — set up a new or existing project, or import features from code.
-- `feature` — create or change one feature from a brief or ticket, or generate
-  every required feature from a plan.
-- `check` — run the checks and write `STATUS.md`.
-- `migrate` — migrate a 0.2.x or 0.3 project to 0.5.
+- `setup`: set up a new project, or restore features and history in an
+  existing one.
+- `feature`: plan a new feature, or change one, before code.
+- `sync`: record a behavior change after code-first work.
+- `check`: run the check script and refresh its project copy. `review` adds
+  an advisory model review.
+- `migrate`: move a 0.2–0.5 project to 1.0.
 
 ## Rules
 
-`rules/` contains the formats and statuses (`RULES.md`) and the checks
-(`CHECK.md`). Every other file cites them.
+`rules/RULES.md` holds the formats and statuses. `rules/CHECK.md` lists the
+check script's flags and finding codes.
+
+## Script
+
+`scripts/check.mjs` is the check. It needs Node 18+ and no packages. `setup`
+and `migrate` copy it to `.keeliom/check.mjs` in the project.
 
 ## Templates
 
@@ -30,8 +37,7 @@ Keeliom spec framework plugin for Claude Code.
 - `brief.md`
 - `keeliom-block.md`
 - `feature/feature.md`
-- `feature/spec.md`
-- `feature/changes/0001-initial.md`
+- `feature/history/entry.md`
 
 ## Docs
 

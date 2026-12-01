@@ -151,9 +151,12 @@ assert_no_grep 'Depends on|Capabilities' "$example"
 
 # --- removed terms
 
-# Task 14 widens this to all of plugins/ once the skills are rewritten.
+# The migrate skill names the old files because it removes them.
 assert_no_grep 'spec\.md|STATUS\.md|Depends on|Capabilities' \
-  "$root/plugins/keeliom/rules" "$root/plugins/keeliom/templates"
+  "$root/plugins/keeliom/rules" "$root/plugins/keeliom/templates" \
+  "$root/plugins/keeliom/scripts" "$root/plugins/keeliom/README.md" \
+  "$root/plugins/keeliom/skills/setup" "$root/plugins/keeliom/skills/feature" \
+  "$root/plugins/keeliom/skills/sync" "$root/plugins/keeliom/skills/check"
 
 # --- skills
 
@@ -161,6 +164,7 @@ assert_file "$root/plugins/keeliom/skills/check/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/setup/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/feature/SKILL.md"
 assert_file "$root/plugins/keeliom/skills/migrate/SKILL.md"
+assert_file "$root/plugins/keeliom/skills/sync/SKILL.md"
 assert_no_file "$root/plugins/keeliom/skills/review-project"
 assert_no_file "$root/plugins/keeliom/skills/upgrade"
 assert_no_file "$root/plugins/keeliom/skills/bootstrap"

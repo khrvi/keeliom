@@ -1,114 +1,90 @@
 # 01 — Flow
 
-- **Status:** draft
-- **Date:** 2026-11-13
+- **Status:** v1.0
+- **Date:** 2026-12-01
 - **Related:** [`README.md`](../README.md),
   [`02-conventions.md`](02-conventions.md)
 
 ## 1. Principle
 
-Each file has one reader:
+A feature has two parts:
 
-- `feature.md` is for developers and product owners.
-- `spec.md` is for agents and code.
-- `changes/` records why a requirement or a decision changed.
-- `STATUS.md` tells anyone the state of the project.
+- `feature.md`: what the feature does now.
+- `history/`: why it does that, one entry per behavior change.
 
-The plugin holds the rules. A project holds its specs.
+People and agents read the same rules. The plugin holds the rules of the
+format. The project holds its features.
 
-## 2. Flow
-
-```
-0. brief.md, a ticket or a plan
-1. setup: app.md and the Keeliom block
-2. feature: feature.md first
-3. feature: spec.md derived from it
-4. changes/NNNN-<slug>.md when a requirement or decision changed
-5. check: findings and STATUS.md
-6. implement the spec.md rules
-7. check passes, then Status: done
-```
-
-`feature.md` is agreed before `spec.md` is written. `spec.md` never drives
-`feature.md`.
-
-## 3. Intake
-
-- The product owner provides a brief, a ticket or a plan.
-- The skill extracts what is already known into `feature.md`.
-- It asks only about decisions the input leaves open.
-- For each question: a recommendation, one to three alternatives and the
-  consequence.
-- Without an answer, the item stays `Q<n>` and the feature stays `draft`.
-- A pasted brief is saved as `brief.md` and never edited.
-
-## 4. Changing a feature
+## 2. Three ways in
 
 ```
-1. feature: add the decision
-2. feature: update Description and spec.md rules
-3. changes/NNNN-<slug>.md with the reason
-4. check
+existing project ─ setup (restore) ─┐
+new feature ────── feature ─────────┼─> feature.md + history/ ─> check
+code came first ── sync ────────────┘
 ```
 
-Existing rule numbers stay. A new rule gets the next number. A removed rule
-retires its number.
+All three write the same format.
 
-## 5. Plans
+## 3. Existing project: restore
 
-`plans/` holds human documents that span features: a redesign, a release, a
-phase. Keeliom prescribes no sections.
+1. Run `setup` in the project.
+2. It writes `app.md`, copies the check script and writes the Keeliom block.
+3. It proposes a feature list: number, slug, one line and `Code` paths.
+4. The team confirms or edits the list.
+5. `setup feature=F00xx` restores one feature at a time:
+   - it writes the current rules from code;
+   - it reads git history for the `Code` paths, grouped by pull request or
+     ticket;
+   - it reads pull requests through `gh` and tickets through an available
+     Jira tool;
+   - it reads Slack or documents only when you name them;
+   - it keeps only groups that changed behavior.
+6. Review each feature before the next one. A stopped run resumes: features
+   that already have history are skipped.
 
-A plan is a proposal. Once its content lands in features, `feature.md` and
-`spec.md` are the current truth. Plans are not kept in sync.
+Restored reasons are mostly `inferred` or `unknown`. A rule whose origin is not
+found cites a `<date>-restored` entry. `since=<date>` limits the search. The
+default is all history.
 
-A decision or a change entry may cite `plans/<file>.md §<section>` as its
-source.
+## 4. New feature: plan first
 
-Passing a plan to `feature` generates every missing feature required by that
-plan in one run. The skill assigns its requirements, exclusions and unresolved
-choices in memory. It updates `app.md` `Non-goals` and `Capabilities` when
-needed, reviews the complete output, then runs one `check`.
+1. The product owner writes a brief, a ticket or a plan.
+2. Run `feature` with it.
+3. It writes `feature.md` with `Status: planned` and a `-created` history
+   entry.
+4. It asks only about decisions the input leaves open, each with a
+   recommendation.
+5. In `unattended` mode, open decisions stay as `Q<n>` lines.
+6. A developer implements the rules. `sync` sets `Status: live` once code
+   exists.
 
-In unattended mode, an unresolved plan choice stays a question and its feature
-stays `draft`. Capability metadata alone adds no project change entry. The plan
-file stays unchanged. No coverage file is created.
+A plan path creates every feature the plan needs in one run.
 
-## 6. Source of truth
+## 5. Changing a feature
 
-- `feature.md` and `spec.md` are the current state.
-- `changes/` is append-only history.
-- `brief.md` is the original intent.
-- Code follows `spec.md`. If code and spec disagree, stop and ask.
-- If spec and reality disagree, fix the spec, not the code silently.
+- **Before code:** run `feature F00xx <change>`. It keeps rule IDs, adds new
+  rules with the next numbers and writes one history entry.
+- **After code:** run `sync` on the branch, pull request or commit range. It
+  maps changed files to features through `Code`, compares behavior and writes
+  one entry per feature. The reason comes from the pull request, the ticket
+  and the commit messages. Without one, it asks you. In `unattended` mode it
+  writes `unknown`.
 
-## 7. Who writes what
+A refactor writes nothing.
 
-| Artifact | Who |
-|---|---|
-| `brief.md` | product owner |
-| `app.md` | owner + agent |
-| `feature.md` | owner + agent |
-| `spec.md` | owner + agent |
-| `changes/*` | owner + agent |
-| `plans/*` | owner |
-| `STATUS.md` | `check` |
-| the plugin's rules and skills | framework |
-| the code | developer + agent |
+## 6. Reasons
 
-## 8. Brownfield: the project already exists
+- `confirmed`: a source states the reason and names who decided.
+- `inferred`: the agent derived the reason from the sources. `Why` says how.
+- `unknown`: no source gives a reason. `Why` says what was searched.
 
-1. Run `setup mode=existing`. It fills `app.md` from the code, including
-   `Repositories`.
-2. Inventory the routes, models, screens and tests.
-3. Group them by user goal, not by code structure.
-4. Run `setup import=<capability>` for the core capabilities first: entities,
-   access, navigation.
-5. An imported feature gets `Source: code:<path>`. It is never `ready`.
-6. Do not change code during import.
-7. After the import, add new features and changes normally.
+An author, merger or committer is not a decision maker by default.
 
-## 9. When to add complexity
+## 7. Check
 
-The signal: people or agents start getting confused by the current simple
-version. If they do not, do not add complexity.
+Run `check`, or `node .keeliom/check.mjs`, before pushing. In CI, also run
+`node .keeliom/check.mjs --diff origin/main`. That command warns when code
+under a feature changed with no new history entry.
+
+`check review` adds an advisory model review: rules against each other, rules
+against code, and rules that are hard to test. It never fails the run.

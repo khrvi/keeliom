@@ -1,5 +1,51 @@
 # Changelog
 
+## 1.0.0 — 2026-12-01
+
+### Added
+
+- One `feature.md` per feature: `Status`, `Code`, `Overview`, `Rules`,
+  `Open questions`, and optional `Out of scope` and `Details`.
+- `history/YYYY-MM-DD-<slug>.md` entries with `Reason` (`confirmed`,
+  `inferred` or `unknown`), `Confirmed by`, `Sources`, `Changed` and `Why`.
+- Each rule names the history entry that added or last changed it.
+- `setup` restores features and their history in an existing project, one
+  feature at a time.
+- `sync` records behavior changes after code-first work.
+- `scripts/check.mjs`: a deterministic check for Node 18+ with no packages.
+  Projects keep a copy in `.keeliom/check.mjs`.
+- `--diff`, `--summary`, `--tests` and `--feature` check flags.
+- `check review`: an advisory model review.
+
+### Changed
+
+- Statuses are `planned`, `live` and `deprecated`.
+- `app.md` requires only `Overview` and `Glossary`. Other sections are free.
+- `migrate` moves 0.2–0.5 projects to 1.0 in one pass and writes no migration
+  entry.
+- Each repository is its own Keeliom project.
+
+### Removed
+
+- `spec.md`, `changes/`, the Decisions table, `Tasks`, `Depends on`,
+  `Capabilities`, `Check overrides` and `STATUS.md`.
+- The model-run K1–K9 checks and their fixtures.
+
+### Compatibility
+
+From 1.0, a minor version may add optional fields or checks that warn. A
+change that makes a valid 1.0 project invalid waits for 2.0.
+
+### Verification
+
+- [ ] `bash tests/lint.sh` passes.
+- [ ] `node --test tests/check/*.test.mjs` passes.
+- [ ] `claude plugin validate plugins/keeliom` and `claude plugin validate .`
+  pass.
+- [ ] `bash tests/skills.sh` and `bash tests/migrate.sh` pass.
+- [ ] No private project names or local paths in the repository.
+- [ ] Owner validation on one private project, before the tag.
+
 ## 0.5.0 — 2026-11-26
 
 ### Added

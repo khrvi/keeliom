@@ -3,12 +3,12 @@
   "owner": {
     "name": "khrvi"
   },
-  "description": "Keeliom — a Markdown-only spec framework for LLM-driven projects.",
+  "description": "Per-feature rules and the history of why they changed.",
   "plugins": [
     {
       "name": "keeliom",
       "source": "./plugins/keeliom",
-      "description": "Set up, write, check and migrate Keeliom feature specs.",
+      "description": "Per-feature rules and the history of why they changed.",
       "license": "MIT",
       "category": "development",
       "tags": ["spec", "documentation", "llm"]

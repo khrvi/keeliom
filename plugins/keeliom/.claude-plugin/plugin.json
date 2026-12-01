@@ -1,7 +1,7 @@
 {
   "name": "keeliom",
   "version": "1.0.0",
-  "description": "Keeliom — a Markdown-only spec framework for LLM-driven projects.",
+  "description": "Per-feature rules and the history of why they changed.",
   "author": {
     "name": "khrvi"
   },
