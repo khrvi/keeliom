@@ -148,7 +148,7 @@ scenario_feature_change() {
   sed -nE 's/^- R([0-9]+)\..*/\1/p' "$dir/features/F0001-add-book/feature.md" \
     >"$tmp/feature_change.ids.before"
 
-  run_skill "$dir" '/keeliom:feature F0001 ISBN becomes required, decided by owner ana' \
+  run_skill "$dir" '/keeliom:feature F0001 unattended ISBN becomes required, decided by owner ana' \
     >"$tmp/feature_change.out" 2>&1
 
   find "$dir/$history" -type f -name '*.md' | sort >"$tmp/feature_change.entries.after"
