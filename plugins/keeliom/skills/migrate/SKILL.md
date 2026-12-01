@@ -1,125 +1,200 @@
 ---
 name: migrate
-description: Migrate a Keeliom 0.2.x or 0.3 project to 0.5 without editing old change entries.
+description: Migrate a Keeliom 0.2, 0.3, 0.4 or 0.5 project to the 1.0 format in one pass.
 ---
 
 # Migrate
 
+Turn an older Keeliom project into the 1.0 format. The old files stay in git
+history. Follow `${CLAUDE_PLUGIN_ROOT}/rules/RULES.md` for every file you
+write.
+
 ## Input
 
-- `mode=report` (default) or `mode=apply`.
-- `F00xx`: migrate one feature. Without it, migrate every feature.
-- `owner=<name>`: the person who owns the project.
-- `confirm=yes`: the owner accepted the deletions, the block and the plan
-  moves. Without it, ask once before writing.
-
-## Principle
-
-Old change entries are never edited, renamed or deleted. Old facts are not
-rewritten to pass new checks. Migration adds content and one project-level
-change entry.
+- `report`: list what would change. Write nothing. Copy nothing.
+- No argument: apply the migration.
 
 ## Read first
 
 1. `${CLAUDE_PLUGIN_ROOT}/rules/RULES.md`
-2. `${CLAUDE_PLUGIN_ROOT}/rules/CHECK.md`
-3. The templates under `${CLAUDE_PLUGIN_ROOT}/templates/`
-4. The project's `app.md`, `CHECK.md`, `RULES.md`, every `feature.md` and every
-   cited `brief.md` or plan.
+2. `${CLAUDE_PLUGIN_ROOT}/templates/keeliom-block.md`
+3. The project's `app.md`, `KEELIOM_VERSION`, root `changes/`, and every
+   feature's `feature.md`, `spec.md` and `changes/`.
 
 ## Detect
 
-- Current: `app.md` has `Keeliom: 0.4.x` or `Keeliom: 0.5.x` and every feature
-  has `spec.md`. Print `Keeliom is already current.` and stop.
-- Partially migrated: `app.md` has `Keeliom: 0.4.x` or `Keeliom: 0.5.x` but
-  some feature has no `spec.md`. Migrate those features, then run the project
-  steps.
-- Older: `KEELIOM_VERSION` exists and `app.md` has no `Keeliom:` header. Both
-  0.2.3 and 0.3.0 are accepted.
-- Older than 0.2.0: refuse and stop.
-- Newer than 0.5: print
-  `Plugin is older than the project: update the keeliom plugin.` and stop.
+- `app.md` has `Keeliom: 1.x`: print `Keeliom is already current.` and stop.
+- `app.md` has `Keeliom: 0.4.x` or `Keeliom: 0.5.x`: a 0.4/0.5 project. Each
+  feature has `feature.md` and `spec.md`.
+- A `KEELIOM_VERSION` file and no `Keeliom:` header: a 0.2 or 0.3 project.
+  Each feature has one `feature.md`.
+- `app.md` names a version newer than 1: print
+  `Please update the keeliom plugin.` and stop.
 
-## Modes
+## Before writing
 
-- `report`: print every planned change and the new prose. Write nothing.
-- `apply`: run `git status --porcelain`. When it is not empty, print
-  `The working tree is not clean. Commit or stash your changes, then run migrate again.`
-  and change no file. When the project is not a git repository, print
-  `Migration needs a git repository.` and stop. Ask once, then write.
-  `confirm=yes` accepts.
+1. Run `git status --porcelain`. When it prints anything, print
+   `The working tree is not clean. Commit or stash the changes, then run migrate again.`
+   and stop. Write nothing.
+2. When the folder is not a git repository, print
+   `Migrate needs a git repository so the old files stay in history.` and stop.
 
-## One feature
+In `report` mode, skip the git check. Print the plan below as three lists:
+`Create`, `Change`, `Delete`. Name every file, including
+`.keeliom/check.mjs`, each new history entry, each `spec.md` and `STATUS.md`.
+Then stop.
 
-With `F00xx`, migrate only that feature. Do not touch `app.md`, the project
-`changes/`, the rules files or the Keeliom block. Those are project steps and
-run once, after the last feature. If any feature still has no `spec.md` after
-the call, write no project entry: it must list every feature.
+## Each feature
 
-## Per-feature steps
+Keep the folder name. Write one 1.0 `feature.md`.
 
-0. Skip a feature that already has `spec.md`.
-1. Split `feature.md`.
-   - New `feature.md`: the title; `Status` (`in_progress` becomes `ready`,
-     others copied); `Source` from `brief.md`, a cited plan, or the first
-     change entry's `Source`; `## Overview` from `Why` and `Who`;
-     `## Description` as new prose from `In scope`, `Rules`, `Screens`, the
-     brief and cited plans, grouped by topic; `## Out of scope` copied;
-     `## Decisions`; `## Open questions`.
-   - New `spec.md`: `Depends on` as the union of `Depends on`, `Reads` and the
-     feature IDs in `Related`; `## Rules`; `## Data`, `## API`, `## Screens`
-     and `## Tasks` copied. Keep the checkbox state. Omit an empty section.
-2. Rules. Keep every existing `R<n>`. Number unnumbered rules `R1…Rn` in their
-   original order. Each `Acceptance` line that no rule covers becomes the next
-   new rule. Copy the rule text; add the `(§<heading>)`, `(D<n>)` or
-   `(§<heading>, D<n>)` reference at the end. Never renumber a rule.
-3. Decisions. Use `| ID | Decision | Source | Status |`. The Decision is the
-   v0.3 `Answer` as a statement. Copy `Source` and `Status`; a 0.2.x decision
-   is `approved`. Drop `From` and `Date`.
-   - A meta-decision that only says another decision is superseded (for
-     example `Is D2 still valid? No, see D3.`) is removed. Set the old row's
-     `Status` to `replaced by D3`. List this in the report.
-4. Open questions. Keep open ones in the new format with their number:
-   `- Q<n>. <question>` and indented `Recommendation: … Owner: …`. Remove
-   answered ones; their Decision already exists.
-5. Drop `Release:`. When any feature has a value other than `None`, list those
-   features in the report and offer `plans/release-<x>.md` that names them.
-6. `brief.md` stays byte-identical.
-7. No per-feature change entry. The project entry covers it.
+### Header
 
-## Project steps
+- Title: `# <name>`, without the `F00xx —` prefix.
+- `Status`:
+  - `deprecated` stays `deprecated` with `Replaced by: F00xx`.
+  - `live` when the project's code implements the feature and you can name
+    the files. Write those paths in `Code`.
+  - `planned` otherwise, including every old `draft` or `ready` feature
+    without code. A `planned` feature has no `Code` line, or names its future
+    paths.
+- Drop `Release`, `Repositories`, `Depends on`, `Reads`, `Related` and
+  `Source`.
 
-1. `app.md`: add `Keeliom: 0.5.0` under the title and `Language: English` (or
-   the language the existing specs use). Fold `Jobs` into `One-liner` and
-   `Users`. Rename `API conventions` to `Conventions` and keep its content.
-   Move `CHECK.md §Project overrides` into `## Check overrides`, dropping
-   overrides made unnecessary by allowing cycles.
-   - For a 0.2.x project, `app.md` has no `Status:` line. Add `Status: ready`
-     when no `TBD` remains, otherwise `draft`.
-   - Convert a bullet `Users` list, written `- <User>: <description>`, to the
-     `| User | Description |` table.
-   - Convert `Data model` from
-     `| Table | Owner | Readers | Key columns | Notes |` to
-     `| Entity | Owner | Key fields | Notes |`. Fold each row's `Readers`
-     into the features' `Depends on`.
-   - Leave `Locales` and `Accessibility` out when the source has neither.
-2. Move root plan files, release docs and similar documents into `plans/` when
-   the owner agrees, and update `Source` paths that cite them. Leave legacy
-   plan folders the owner wants in place.
-3. Delete `RULES.md`, `CHECK.md` and `KEELIOM_VERSION` after confirmation.
-   Offer to retire `TODO.md`. Write the Keeliom block (see `setup`) into
-   `CLAUDE.md` and `AGENTS.md`. Point out notes made unnecessary by the new
-   rules.
-4. Write one project entry `changes/NNNN-migrate-0.5.md` with the five fields.
-   `Changed` lists every feature split. `Decisions` lists the carried IDs per
-   feature, for example `F0007: D1–D12`. `Source` is
-   `owner:<owner>, <YYYY-MM-DD>`.
-5. Run `keeliom:check`.
-6. Report: features migrated, the new prose to review, K5/K7 findings as owner
-   actions, the replaced-decision cleanups and the `set done` candidates.
+### Overview
 
-## Old entries
+- 0.4/0.5: keep `Overview`.
+- 0.2/0.3: write one paragraph from `Why` and `Who`.
 
-K4 checks the five fields only in entries dated after the project migration
-entry. Older entries must only be sequential. A Decision ID listed in the
-migration entry counts as recorded. This is the single legacy rule.
+### Rules
+
+- Keep every rule ID and its meaning. Never renumber.
+- 0.4/0.5: take the rules from `spec.md`. Put each rule under a `###` heading
+  named after the `Description` subsection it cites (`§<heading>`). A rule
+  that cites only a Decision goes under the heading that fits it best.
+- 0.2/0.3 with `R<n>` IDs: keep them. Use `###` headings by topic.
+- 0.2 rules without IDs: number them `R1`, `R2`… in their order in `Rules`.
+  Then add each `In scope` or `Acceptance` item that states behavior no rule
+  covers, with the next numbers.
+- An `approved` or `assumed` decision that states behavior no rule covers
+  becomes a new rule with the next number. Its history entry lists it as
+  `ADDED R<n>`.
+- Remove the old reference at the end of a rule, such as `(§Validation, D1)`
+  or `See test:x`. Keep `test:` names inside the rule text when they matter.
+- End every rule with a bracket that names a history entry (see below).
+- A rule cites another feature as `F00xx R<n>`. Keep those citations.
+
+### Other sections
+
+- `Description` prose that adds context beyond the rules goes to `Details`.
+  Drop prose that only restates a rule.
+- `Data`, `API` and `Screens` go to `Details` when they add facts that no rule
+  states: request and response shapes, field types, screen states.
+- Keep `Out of scope`.
+- `Open questions`: keep each open question as
+  `- Q<n>. <question> Recommendation: … Owner: …`. Keep its number. Write
+  `None` when there are none.
+- Drop `Tasks`, `Acceptance` items already covered by rules, and the
+  `Decisions` table. Decisions move to history.
+- Delete `spec.md` and the feature's `changes/` folder.
+
+## History
+
+Write `features/F00xx-<slug>/history/` from the old `changes/` and the
+Decisions table.
+
+### Which old entries become history
+
+- The first entry (`0001-*`) becomes `<its date>-created`.
+- Each later entry that changed a requirement or a decision becomes one entry.
+- Drop entries that only record format migrations, upgrades, review fixes,
+  warning fixes, renumbering, wording or an implementation status. Git keeps
+  them.
+- An entry that corrects an earlier one merges into the entry it corrects.
+  Use the corrected reason.
+
+### Entry format
+
+- File: `history/<old Date>-<old slug>.md`. Drop the old number. When two
+  entries get the same name, add `-2` to the second.
+- `Date`: the old `Date`.
+- `Changed`:
+  - `-created`: `- Created`.
+  - Other entries: one `ADDED R<n>`, `CHANGED R<n>` or `REMOVED R<n>` line for
+    each rule the old entry touched. Read its `Changed`, `Before` and `After`
+    to find the rules.
+  - When no rule can be identified, merge the entry's reason into the `Why` of
+    the nearest earlier entry, and name it in the final report.
+- `Why`: the old `Reason`, in plain sentences. Add each decision folded into
+  the entry: what was decided and, for a replaced decision, what replaced it.
+
+### Reason and sources
+
+- Fold each Decision into the entry that lists it in `Decisions`. Otherwise
+  fold it into the entry its `Source` names. Otherwise fold it into
+  `-created`.
+- `confirmed` only when the old source names the person who decided, as
+  `owner:<name>`. Write that name in `Confirmed by`. An `approved` decision
+  with such a source is confirmed.
+- `inferred` for everything else that has a source: `assumed` decisions,
+  `approved` decisions without a named person, and entries whose source is a
+  brief, ticket, plan or changelog. `Why` says the reason came from the old
+  Keeliom record.
+- `unknown` with `Sources: None` only when the old entry gives no reason and
+  no source.
+- A folded `approved` decision with an `owner:<name>` source makes its entry
+  `confirmed` by that person, even when the entry also merges other sources.
+  The decision is the reason for the change.
+- Otherwise, when one entry folds reasons with different values, use the
+  weakest one: `unknown`, then `inferred`.
+- `Sources`: the old `Source` values, comma-separated: ticket IDs, URLs, brief
+  or plan paths, `owner:<name>`.
+
+### Rule brackets
+
+- A rule's bracket names the newest new entry whose `Changed` lists that rule.
+- A rule that no later entry touched names `<date>-created`.
+- Never write a migration entry.
+
+## Project
+
+- Root `changes/`: convert to root `history/` by the same rules. Its
+  `Changed` lines are free bullets. Drop migration and upgrade entries.
+  Delete `changes/`.
+- `app.md`:
+  - The header becomes `Keeliom: 1.0` and `Language: <old value or English>`.
+    Drop `Status`.
+  - Keep every section and its content.
+  - When there is no `Overview`, rename `One-liner` to `Overview`. Without a
+    `One-liner`, add `## Overview` with one paragraph from `Scope`.
+  - When there is no `Glossary`, add `## Glossary` with `None`.
+- Delete `STATUS.md`, `RULES.md`, `CHECK.md` and `KEELIOM_VERSION` when they
+  exist.
+- Delete with `git rm -r -q <path>`, one Bash call per `git rm`.
+- Copy the check script with these two commands. Run each one as its own
+  Bash call, exactly as written. Never join them with `&&`, `;` or a newline,
+  and never add other commands to the call:
+
+  ```bash
+  mkdir -p .keeliom
+  cat "${CLAUDE_PLUGIN_ROOT}/scripts/check.mjs" > .keeliom/check.mjs
+  ```
+
+  The copied file must match the plugin source byte for byte.
+- Write the Keeliom block from the template into `CLAUDE.md` and `AGENTS.md`.
+  Replace the range between `<!-- keeliom:start -->` and
+  `<!-- keeliom:end -->`, including the markers. Without markers, append the
+  block after one blank line. Create a missing file. Leave every other line.
+
+## Finish
+
+1. Run `node .keeliom/check.mjs` as its own Bash call. Never run the plugin's
+   copy of the script.
+2. Fix every error in the files you wrote. Never edit application code.
+3. Run it again until it reports `0 errors`.
+4. Report:
+   - the features migrated and their new status;
+   - the entries kept, merged and dropped, per feature;
+   - each `unknown` or `inferred` reason;
+   - anything you could not place.
+5. Do not commit. The owner reviews the diff and commits it.

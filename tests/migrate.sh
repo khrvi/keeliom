@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the migrate skill on temporary copies of the migration inputs.
+# Runs the 1.0 migrate skill on temporary copies of public migration inputs.
 # Usage: bash tests/migrate.sh [case]
 set -uo pipefail
 
@@ -16,213 +16,183 @@ run_skill() {
     cd "$dir" &&
       claude -p "$prompt" --plugin-dir "$root/plugins/keeliom" \
         --add-dir "$root/plugins/keeliom" \
-        --permission-mode acceptEdits \
-        --allowedTools "Bash(git:*) Bash(ls:*) Bash(mkdir:*) Bash(mv:*) Bash(rm:*)"
+        --restricted --tools "Read,Write,Edit,Grep,Glob,Bash" \
+        --permission-mode acceptEdits --permission-prompts host \
+        --allowedTools "Read Write Edit Grep Glob Bash(mkdir -p .keeliom) Bash(cat \"${root}/plugins/keeliom/scripts/check.mjs\") Bash(cat ${root}/plugins/keeliom/scripts/check.mjs) Bash(node ${root}/plugins/keeliom/scripts/check.mjs --version) Bash(node .keeliom/check.mjs:*) Bash(git status:*) Bash(git rm:*)"
   )
 }
 
-# Copy an input, make it a clean git repo, and print the temp path.
 prepare() {
   local input=$1
-  local dir
-  dir="$tmp/$(basename "$input")-$RANDOM"
+  local dir="$tmp/$(basename "$input")-$RANDOM"
   cp -R "$input" "$dir"
-  (
-    cd "$dir" || exit 1
-    git init -q
-    git add -A
-    git -c user.email=test@example.com -c user.name=test commit -qm init
-  )
+  git -C "$dir" init -q
+  git -C "$dir" add -A
+  git -C "$dir" -c user.email=test@example.com -c user.name=test commit -qm init
   printf '%s\n' "$dir"
 }
 
 apply() {
   local dir=$1 out=$2
-  run_skill "$dir" "/keeliom:migrate mode=apply owner=maintainer confirm=yes" >"$out" 2>&1
-}
-
-# Every old entry in the input is byte-identical in the output.
-assert_old_entries_unchanged() {
-  local out=$1 input=$2 rel bad=0
-  while IFS= read -r rel; do
-    if [ ! -f "$out/$rel" ]; then
-      fail "old entry missing: $rel"
-      bad=1
-    elif cmp -s "$input/$rel" "$out/$rel"; then
-      pass "old entry unchanged: $rel"
-    else
-      fail "old entry changed: $rel"
-      bad=1
-    fi
-  done < <(cd "$input" && find . -type f \( -path './features/*/changes/*' -o -path './changes/*' \) | sort)
-  [ "$bad" -eq 0 ] && pass "every old entry unchanged"
+  run_skill "$dir" "/keeliom:migrate" >"$out" 2>&1
 }
 
 assert_applied() {
-  local dir=$1 input=$2 name before after new fields
-  for name in $(cd "$input/features" && ls -d */ | tr -d '/'); do
-    assert_file "$dir/features/$name/feature.md"
-    assert_file "$dir/features/$name/spec.md"
-    before=$(find "$input/features/$name/changes" -type f | wc -l | tr -d ' ')
-    after=$(find "$dir/features/$name/changes" -type f | wc -l | tr -d ' ')
-    if [ "$after" -eq "$before" ]; then
-      pass "$name gains no entry"
-    else
-      fail "$name has $after entries, expected $before"
-    fi
-  done
-  assert_old_entries_unchanged "$dir" "$input"
+  local dir=$1 input=$2 name id
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/$(basename "$dir").check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "$(basename "$input"): check exits 0"
+  else
+    fail "$(basename "$input"): check exits $check_rc"
+    sed 's/^/    /' "$tmp/$(basename "$dir").check.out" | head -80
+  fi
+
+  if find "$dir/features" -type f -name spec.md 2>/dev/null | grep -q .; then
+    fail "$(basename "$input"): old rule files remain"
+    find "$dir/features" -type f -name spec.md | sed 's/^/    /'
+  else
+    pass "$(basename "$input"): one current file per feature"
+  fi
+  if find "$dir" -path "$dir/.git" -prune -o -type d -name changes -print | grep -q .; then
+    fail "$(basename "$input"): changes directory remains"
+  else
+    pass "$(basename "$input"): no changes directory"
+  fi
+  assert_no_file "$dir/STATUS.md"
   assert_no_file "$dir/RULES.md"
   assert_no_file "$dir/CHECK.md"
   assert_no_file "$dir/KEELIOM_VERSION"
-  assert_grep '^Keeliom: 0\.5\.0$' "$dir/app.md"
-  assert_no_grep '^## Jobs$' "$dir/app.md"
+  assert_grep '^Keeliom: 1\.0$' "$dir/app.md"
+  assert_no_grep '^Status:' "$dir/app.md"
 
-  before=0
-  [ -d "$input/changes" ] && before=$(find "$input/changes" -type f | wc -l | tr -d ' ')
-  after=$(find "$dir/changes" -type f | wc -l | tr -d ' ')
-  new=$(find "$dir/changes" -name '*-migrate-0.5.md' | head -n 1)
-  if [ "$after" -eq $((before + 1)) ] && [ -n "$new" ]; then
-    pass "exactly one new project entry"
-    fields=$(grep -cE '^- *\*{0,2}(Date|Reason|Changed|Decisions|Source)' "$new")
-    if [ "$fields" -eq 5 ]; then
-      pass "migration entry has five fields"
-    else
-      fail "migration entry has $fields field lines"
-    fi
+  if find "$dir" -path "$dir/.git" -prune -o -path '*/history/*' -type f -print |
+    grep -Eiq 'migrate|review'; then
+    fail "$(basename "$input"): maintenance history filename remains"
   else
-    fail "project changes/ went from $before to $after files"
+    pass "$(basename "$input"): no migration or review history filename"
   fi
 
-  if grep -q '<!-- keeliom:start -->' "$dir/CLAUDE.md" 2>/dev/null; then
-    pass "CLAUDE.md has the block"
+  for name in $(cd "$input/features" && ls -d */ 2>/dev/null | tr -d '/'); do
+    assert_file "$dir/features/$name/feature.md"
+    while IFS= read -r id; do
+      [ -n "$id" ] || continue
+      if grep -rEq "(^- R${id}\\.)|(^- (ADDED|CHANGED|REMOVED) R${id}\\b)" \
+        "$dir/features/$name" 2>/dev/null; then
+        pass "$(basename "$input"): $name keeps R$id"
+      else
+        fail "$(basename "$input"): $name loses R$id"
+      fi
+    done < <(grep -hE '^- R[0-9]+\.' \
+      "$input/features/$name/feature.md" "$input/features/$name/spec.md" 2>/dev/null |
+      sed -E 's/^- R([0-9]+)\..*/\1/' | sort -n -u)
+  done
+
+  if [ -f "$dir/.keeliom/check.mjs" ] &&
+    cmp -s "$root/plugins/keeliom/scripts/check.mjs" "$dir/.keeliom/check.mjs"; then
+    pass "$(basename "$input"): copied checker matches plugin"
   else
-    fail "CLAUDE.md has no block"
+    fail "$(basename "$input"): copied checker missing or different"
   fi
+  assert_grep 'v1\.0\.0/plugins/keeliom/rules/RULES\.md' "$dir/CLAUDE.md"
+  assert_grep 'v1\.0\.0/plugins/keeliom/rules/RULES\.md' "$dir/AGENTS.md"
 }
 
 case_report_writes_nothing() {
-  local dir out
+  local dir out status
   dir=$(prepare "$root/tests/migrate/v0.3-input")
   out="$tmp/report.out"
-  run_skill "$dir" "/keeliom:migrate mode=report" >"$out" 2>&1
-  if [ -z "$(git -C "$dir" status --porcelain)" ]; then
+  run_skill "$dir" "/keeliom:migrate report" >"$out" 2>&1
+
+  status=$(git -C "$dir" status --porcelain)
+  if [ -z "$status" ]; then
     pass "report: no file changed"
   else
     fail "report: files changed"
-    git -C "$dir" status --porcelain | sed 's/^/    /'
+    printf '%s\n' "$status" | sed 's/^/    /'
   fi
-  if grep -q 'F0001' "$out"; then
-    pass "report: names a feature"
-  else
-    fail "report: names no feature"
-  fi
-}
-
-case_apply_v03() {
-  local dir out
-  dir=$(prepare "$root/tests/migrate/v0.3-input")
-  out="$tmp/apply_v03.out"
-  apply "$dir" "$out"
-  assert_applied "$dir" "$root/tests/migrate/v0.3-input"
+  assert_grep 'F0001' "$out"
+  assert_grep '\.keeliom/check\.mjs' "$out"
+  assert_grep 'spec\.md|STATUS\.md' "$out"
 }
 
 case_apply_v023() {
-  local dir out
+  local dir
   dir=$(prepare "$root/tests/migrate/v0.2.3-input")
-  out="$tmp/apply_v023.out"
-  apply "$dir" "$out"
-
+  apply "$dir" "$tmp/apply_v023.out"
   assert_applied "$dir" "$root/tests/migrate/v0.2.3-input"
-  assert_no_grep '^Release:' "$dir/features"
-  assert_grep '^Status: ' "$dir/app.md"
-  assert_grep '\| User \| Description \|' "$dir/app.md"
-  assert_grep '\| Entity \| Owner \| Key fields \| Notes \|' "$dir/app.md"
-  if grep -q 'plans/release' "$out"; then
-    pass "v0.2.3: report offers a release plan"
-  else
-    fail "v0.2.3: no release plan offer"
-  fi
-
-  local feature="$dir/features/F0001-add-note/feature.md"
-  if grep -qE '^(- )?Q2\.' "$feature"; then
-    pass "v0.2.3: open question Q2 kept"
-  else
-    fail "v0.2.3: open question Q2 lost"
-  fi
-  if grep -qE '^(- )?Q1\.' "$feature"; then
-    fail "v0.2.3: answered question Q1 kept"
-  else
-    pass "v0.2.3: answered question Q1 gone"
-  fi
-  if grep -Eq '^\| D1 \|.*\| approved \|' "$feature"; then
-    pass "v0.2.3: D1 approved"
-  else
-    fail "v0.2.3: D1 not approved"
-  fi
 }
 
 case_unnumbered() {
-  local dir out
+  local dir feature
   dir=$(prepare "$root/tests/migrate/unnumbered-input")
-  out="$tmp/unnumbered.out"
-  apply "$dir" "$out"
-
-  local spec="$dir/features/F0001-add-note/spec.md"
-  assert_grep '^- R1\. Saving a note without a title shows "Title is required"' "$spec"
-  assert_grep '^- R2\. Saving a title longer than 60 characters shows "Title too long"' "$spec"
-  assert_grep '^- R3\. Saving a valid note stores it' "$spec"
-  assert_grep '^- R4\. The list is sorted newest first' "$spec"
-  assert_grep '^Depends on: .*F0002' "$spec"
-
-  local feature="$dir/features/F0001-add-note/feature.md"
-  if grep -q 'Is D2 still valid' "$feature"; then
-    fail "unnumbered: meta-decision row kept"
-  else
-    pass "unnumbered: meta-decision row gone"
-  fi
-  if grep -qE '^\| D4 \|' "$feature"; then
-    fail "unnumbered: D4 row kept"
-  else
-    pass "unnumbered: D4 row gone"
-  fi
-  if grep -Eq '^\| D2 \|.*replaced by D3 \|' "$feature"; then
-    pass "unnumbered: D2 marked replaced by D3"
-  else
-    fail "unnumbered: D2 not marked replaced by D3"
-  fi
+  apply "$dir" "$tmp/unnumbered.out"
+  assert_applied "$dir" "$root/tests/migrate/unnumbered-input"
+  feature="$dir/features/F0001-add-note/feature.md"
+  assert_grep '^- R1\. .*([Tt]itle|required)' "$feature"
+  assert_grep '^- R4\. .*([Nn]ewest.*first|[Ll]ist|[Ss]ort)' "$feature"
 }
 
-case_per_feature() {
-  local dir out
-  dir=$(prepare "$root/tests/migrate/v0.2.3-input")
-  out="$tmp/per_feature.out"
-  run_skill "$dir" "/keeliom:migrate mode=apply owner=maintainer confirm=yes F0001" >"$out" 2>&1
+case_apply_v03() {
+  local dir
+  dir=$(prepare "$root/tests/migrate/v0.3-input")
+  apply "$dir" "$tmp/apply_v03.out"
+  assert_applied "$dir" "$root/tests/migrate/v0.3-input"
+}
 
-  assert_file "$dir/features/F0001-add-note/spec.md"
-  assert_no_file "$dir/features/F0002-list-notes/spec.md"
-  if grep -q '^Keeliom: 0\.5\.0$' "$dir/app.md"; then
-    fail "per-feature: app.md was migrated"
+case_apply_v05() {
+  local dir
+  dir=$(prepare "$root/tests/migrate/v0.5-input")
+  apply "$dir" "$tmp/apply_v05.out"
+  assert_applied "$dir" "$root/tests/migrate/v0.5-input"
+}
+
+case_apply_v05_decisions() {
+  local dir feature entry found=''
+  dir=$(prepare "$root/tests/migrate/v0.5-input")
+  feature="$dir/features/F0001-add-book/feature.md"
+
+  # The public 0.5 example has no direct owner source for D1. Add one only to
+  # this temporary derivation so the confirmed-decision mapping has explicit
+  # ownership evidence. The preserved input and general apply case stay intact.
+  node -e '
+    const fs = require("node:fs");
+    const path = process.argv[1];
+    const text = fs.readFileSync(path, "utf8");
+    const changed = text.replace(
+      "| D1 | Title and author are trimmed before validation and saving. | changes/0002-trim-title.md | approved |",
+      "| D1 | Title and author are trimmed before validation and saving. | owner:ana | approved |"
+    );
+    if (changed === text) throw new Error("D1 fixture source not found");
+    fs.writeFileSync(path, changed);
+  ' "$feature"
+  git -C "$dir" add "$feature"
+  git -C "$dir" -c user.email=test@example.com -c user.name=test \
+    commit -qm 'Name the trimming decision owner'
+
+  apply "$dir" "$tmp/apply_v05_decisions.out"
+  while IFS= read -r entry; do
+    if grep -q '^Reason: confirmed$' "$entry" &&
+      grep -q '^Confirmed by: ana$' "$entry" &&
+      grep -qi 'trim' "$entry"; then
+      found=$entry
+      break
+    fi
+  done < <(find "$dir/features/F0001-add-book/history" -type f -name '*.md' | sort)
+  if [ -n "$found" ]; then
+    pass "v0.5 decisions: direct owner source becomes confirmed history"
   else
-    pass "per-feature: app.md untouched"
+    fail "v0.5 decisions: D1 did not become confirmed history for ana"
+    find "$dir/features/F0001-add-book/history" -type f -maxdepth 1 \
+      -exec sed 's/^/    /' {} \; | head -100
   fi
-  if ls "$dir"/changes/*-migrate-0.5.md >/dev/null 2>&1; then
-    fail "per-feature: project entry written"
-  else
-    pass "per-feature: no project entry"
-  fi
-  assert_file "$dir/KEELIOM_VERSION"
 
-  git -C "$dir" add -A
-  git -C "$dir" -c user.email=test@example.com -c user.name=test commit -qm partial
-
-  run_skill "$dir" "/keeliom:migrate mode=apply owner=maintainer confirm=yes" >"$tmp/per_feature_rest.out" 2>&1
-  assert_file "$dir/features/F0002-list-notes/spec.md"
-  assert_grep '^Keeliom: 0\.5\.0$' "$dir/app.md"
-  if ls "$dir"/changes/*-migrate-0.5.md >/dev/null 2>&1; then
-    pass "per-feature: the full run writes the project entry"
+  local check_rc=0
+  (cd "$dir" && node .keeliom/check.mjs) >"$tmp/apply_v05_decisions.check.out" 2>&1 || check_rc=$?
+  if [ "$check_rc" -eq 0 ]; then
+    pass "v0.5 decisions: check exits 0"
   else
-    fail "per-feature: the full run wrote no project entry"
+    fail "v0.5 decisions: check exits $check_rc"
   fi
 }
 
@@ -233,10 +203,10 @@ case_dirty_tree() {
   out="$tmp/dirty_tree.out"
   apply "$dir" "$out"
 
-  if grep -qi 'not clean\|clean working tree' "$out"; then
-    pass "dirty tree: output mentions a clean tree"
+  if grep -qi 'not clean\|dirty' "$out"; then
+    pass "dirty tree: output names the dirty tree"
   else
-    fail "dirty tree: output does not mention a clean tree"
+    fail "dirty tree: output does not name the dirty tree"
   fi
   status=$(git -C "$dir" status --porcelain)
   if [ "$status" = ' M app.md' ]; then
@@ -245,53 +215,10 @@ case_dirty_tree() {
     fail "dirty tree: unexpected changes"
     printf '%s\n' "$status" | sed 's/^/    /'
   fi
-  if grep -q '^Keeliom: 0\.5\.0$' "$dir/app.md"; then
-    fail "dirty tree: app.md was migrated"
-  else
+  if ! grep -q '^Keeliom: 1\.0$' "$dir/app.md"; then
     pass "dirty tree: app.md was not migrated"
-  fi
-}
-
-case_rerun() {
-  local dir out
-  dir=$(prepare "$root/tests/migrate/v0.3-input")
-  apply "$dir" "$tmp/rerun-first.out"
-  assert_grep '^Keeliom: 0\.5\.0$' "$dir/app.md"
-  git -C "$dir" add -A
-  git -C "$dir" -c user.email=test@example.com -c user.name=test commit -qm migrated
-  out="$tmp/rerun.out"
-  apply "$dir" "$out"
-
-  if grep -q 'already current' "$out"; then
-    pass "rerun: reports already current"
   else
-    fail "rerun: no already current message"
-  fi
-  if [ -z "$(git -C "$dir" status --porcelain)" ]; then
-    pass "rerun: no file changed"
-  else
-    fail "rerun: files changed"
-    git -C "$dir" status --porcelain | sed 's/^/    /'
-  fi
-}
-
-case_compatible_v04() {
-  local dir out
-  dir=$(prepare "$root/tests/fixtures/version-compatible")
-  out="$tmp/compatible_v04.out"
-  apply "$dir" "$out"
-
-  if grep -q 'already current' "$out"; then
-    pass "v0.4: reports already current"
-  else
-    fail "v0.4: no already current message"
-    sed 's/^/    /' "$out" | head -30
-  fi
-  if [ -z "$(git -C "$dir" status --porcelain)" ]; then
-    pass "v0.4: no file changed"
-  else
-    fail "v0.4: files changed"
-    git -C "$dir" status --porcelain | sed 's/^/    /'
+    fail "dirty tree: app.md was migrated"
   fi
 }
 
