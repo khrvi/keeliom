@@ -2,7 +2,7 @@
 
 - **Status:** v1.0.0
 - **Version:** 1.0.0
-- **Date:** 2026-12-01
+- **Date:** 2026-12-03
 - **Location:** standalone repository.
 - **Name:** Keeliom — Keel (stability) + Axiom (foundational truths).
 

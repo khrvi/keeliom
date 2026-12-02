@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.0 — 2026-12-01
+## 1.0.0 — 2026-12-03
 
 ### Added
 
@@ -40,13 +40,13 @@ change that makes a valid 1.0 project invalid waits for 2.0.
 
 ### Verification
 
-- [ ] `bash tests/lint.sh` passes.
-- [ ] `node --test tests/check/*.test.mjs` passes.
-- [ ] `claude plugin validate plugins/keeliom` and `claude plugin validate .`
+- [x] `bash tests/lint.sh` passes.
+- [x] `node --test tests/check/*.test.mjs` passes.
+- [x] `claude plugin validate plugins/keeliom` and `claude plugin validate .`
   pass.
-- [ ] `bash tests/skills.sh` and `bash tests/migrate.sh` pass.
-- [ ] No private project names or local paths in the repository.
-- [ ] Owner validation on one private project, before the tag.
+- [x] `bash tests/skills.sh` and `bash tests/migrate.sh` pass.
+- [x] No private project names or local paths in the repository.
+- [ ] Owner validation on one private project. Not done before this release.
 
 ## 0.5.0 — 2026-11-26
 
