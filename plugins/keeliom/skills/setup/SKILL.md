@@ -61,13 +61,14 @@ folders based only on one class, route or implementation layer.
 Propose a table with feature number, slug, one-line goal and Code paths or
 globs. Every proposed Code path must match existing source files.
 
-In interactive mode, ask the user to confirm or edit the list before restoring
-history. In unattended mode:
+In interactive mode, ask the user to confirm or edit the list. In unattended
+mode, use the proposal as it is. Then, in both modes:
 
 1. Create each `features/F00xx-<slug>/feature.md`.
-2. Write its title, `Status: live` and `Code:` mapping.
-3. List the proposal and stop. Do not write rules or history unless `continue`
-   was supplied.
+2. Write its title, `Status: live` and `Code:` mapping. These files keep the
+   confirmed list, so a later run in a new session can resume from them.
+3. List the features. Stop here unless `continue` or `feature=F00xx` was
+   supplied. Do not write rules or history in this step.
 
 ## Restore step B: restore one feature
 
@@ -128,5 +129,12 @@ Keeliom setup.
 
 ## Finish
 
-Run `node .keeliom/check.mjs`. Print its output and fix every error before
-finishing. After one feature is restored, tell the user which feature is next.
+Run `node .keeliom/check.mjs` and print its output.
+
+- A feature from step A that is not restored yet has no rules and no history.
+  The check reports `feature-section` and `entry-missing` for it. Those errors
+  are expected. List those features as not restored yet. Never write rules or
+  history to silence them.
+- Fix every other error before finishing.
+
+After one feature is restored, tell the user which feature is next.

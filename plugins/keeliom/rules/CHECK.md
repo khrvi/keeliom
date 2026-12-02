@@ -49,6 +49,7 @@ Example:
 | `0` | No errors. Warnings may exist. |
 | `1` | At least one error. |
 | `2` | Usage error: an unknown flag, a missing value, or a bad `--diff` base. |
+| `3` | Internal error: the script failed. It prints one `internal error:` line. |
 
 ## Version
 
@@ -71,16 +72,16 @@ Severity is `error` or `warn`. An error fails the run. A warning does not.
 
 | Code | Severity | Trigger |
 |---|---|---|
-| [app-header] | error | `app.md` is missing, or it has no `Keeliom` header. |
+| [app-header] | error | `app.md` is missing or cannot be read, or it has no `Keeliom` header. |
 | [app-section] | error | `app.md` has no `## Overview` or no `## Glossary` section. |
 
 ### Features
 
 | Code | Severity | Trigger |
 |---|---|---|
-| [feature-folder] | error | A folder in `features/` is not named like `F0001-add-book`. |
+| [feature-folder] | error | A folder in `features/` is not named like `F0001-add-book`, or `features` itself cannot be read. |
 | [feature-duplicate] | error | Two feature folders use the same number. |
-| [feature-file] | error | A feature folder has no `feature.md`. |
+| [feature-file] | error | A feature folder has no `feature.md`, or it cannot be read. |
 | [feature-header] | error | `Status` is missing or not `planned`, `live` or `deprecated`; a `live` feature has no `Code`; a `deprecated` feature has no `Replaced by`, or it names no feature. |
 | [feature-section] | error | `feature.md` has no `## Overview`, `## Rules` or `## Open questions` section. |
 
@@ -107,9 +108,9 @@ These codes apply to `features/*/history/` and to the root `history/`.
 
 | Code | Severity | Trigger |
 |---|---|---|
-| [entry-missing] | error | A feature has no history entries. |
-| [entry-name] | error | An entry file is not named like `2026-01-31-add-book.md`. |
-| [entry-header] | error | `Date` is missing or differs from the file name date; `Reason` is missing; `Reason: confirmed` has no `Confirmed by`. |
+| [entry-missing] | error | A feature has no history entries, or its `history` folder cannot be read. |
+| [entry-name] | error | An entry file is not named like `2026-01-31-add-book.md`, or the root `history` folder cannot be read. |
+| [entry-header] | error | The entry cannot be read; `Date` is missing or differs from the file name date; `Reason` is missing; `Reason: confirmed` has no `Confirmed by`. |
 | [entry-reason] | error | `Reason` is not `confirmed`, `inferred` or `unknown`. |
 | [entry-sources] | error | `Sources` is missing, or it is `None` while `Reason` is not `unknown`. |
 | [entry-changed] | error | `## Changed` has no lines; a feature entry line is not `- ADDED R<n>`, `- CHANGED R<n>`, `- REMOVED R<n>` or `- Created`; a root entry line is not a `- ` bullet; a named rule is not in `feature.md` and no entry removes it. |
@@ -121,7 +122,8 @@ These codes apply to `features/*/history/` and to the root `history/`.
 | Code | Severity | Trigger |
 |---|---|---|
 | [code-missing] | error | A `live` feature's `Code` entry matches no file. |
-| [code-shared] | warn | One file matches the `Code` of two features. Each feature gets the warning. |
+| [code-shared] | warn | Files match the `Code` of two features. Each feature gets one warning per other feature, with the file count and up to three paths. |
+| [path-unreadable] | warn | A folder cannot be read, so `Code` paths under it are not checked. |
 | [diff-no-entry] | warn | With `--diff`: a file under a feature's `Code` changed, and the feature has no new history entry. |
 
 ## Code paths

@@ -100,7 +100,8 @@ node .keeliom/check.mjs --diff origin/main
 ```
 
 The second command warns when code under a feature changed and the feature got
-no history entry. `--diff` needs Git 2.30 or newer.
+no history entry. `--diff` needs Git 2.30 or newer and the base branch's
+history. On GitHub Actions, check out with `fetch-depth: 0`.
 
 ## Documents
 

@@ -86,15 +86,21 @@ installed plugin.
 
 - It needs Node 18 or newer and no npm packages.
 - `--diff` needs Git 2.30 or newer.
-- It exits with 0 when there are no errors, 1 on errors, and 2 on a usage
-  error.
+- It exits with 0 when there are no errors, 1 on errors, 2 on a usage error,
+  and 3 when the script itself fails.
 
-CI example:
+CI example for GitHub Actions:
 
 ```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
 - run: node .keeliom/check.mjs
 - run: node .keeliom/check.mjs --diff origin/main
 ```
+
+`--diff` needs the base branch and its history. A default checkout fetches one
+commit, and `--diff` then stops with a usage error.
 
 `--diff` only warns. A refactor changes code and rightly has no entry.
 

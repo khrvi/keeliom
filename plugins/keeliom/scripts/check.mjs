@@ -2,7 +2,7 @@
 // Keeliom check: deterministic checks on a Keeliom project.
 // Node 18+, standard library only.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -118,8 +118,13 @@ function checkEntries(root, rel, featureMode) {
   const dir = join(root, rel);
   const findings = [];
   const entries = [];
-  if (!existsSync(dir)) return { findings, entries };
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+  const listing = listDir(dir);
+  if (listing.error) {
+    const code = featureMode ? 'entry-missing' : 'entry-name';
+    findings.push(finding(rel, 'header', code, 'error', `"${rel}" cannot be read: ${listing.error}.`));
+    return { findings, entries, broken: true };
+  }
+  for (const ent of listing.entries) {
     if (!ent.isFile() || ent.name.startsWith('.')) continue;
     const path = `${rel}/${ent.name}`;
     const m = ENTRY_NAME_RE.exec(ent.name);
@@ -127,7 +132,12 @@ function checkEntries(root, rel, featureMode) {
       findings.push(finding(path, 'header', 'entry-name', 'error', `File "${ent.name}" is not like 2026-01-31-add-book.md.`));
       continue;
     }
-    const e = parseEntry(ent.name, readFileSync(join(dir, ent.name), 'utf8'));
+    const read = readFile(join(dir, ent.name));
+    if (read.error) {
+      findings.push(finding(path, 'header', 'entry-header', 'error', `"${path}" cannot be read: ${read.error}.`));
+      continue;
+    }
+    const e = parseEntry(ent.name, read.text ?? '');
     entries.push({ path, name: ent.name.slice(0, -3), entry: e });
     const add = (section, code, message, severity = 'error') =>
       findings.push(finding(path, section, code, severity, message));
@@ -168,10 +178,13 @@ function sectionAt(text) {
 
 function checkFeatures(root, opts) {
   const dir = join(root, 'features');
-  if (!existsSync(dir)) return [];
+  const listing = listDir(dir);
+  if (listing.error) {
+    return [finding('features', 'header', 'feature-folder', 'error', `"features" cannot be read: ${listing.error}.`)];
+  }
   const findings = [];
   const features = [];
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+  for (const ent of listing.entries) {
     if (!ent.isDirectory()) continue;
     const path = `features/${ent.name}`;
     const m = FOLDER_RE.exec(ent.name);
@@ -179,8 +192,9 @@ function checkFeatures(root, opts) {
       findings.push(finding(path, 'header', 'feature-folder', 'error', `Folder "${ent.name}" is not like F0001-add-book.`));
       continue;
     }
-    const text = readText(join(dir, ent.name, 'feature.md'));
-    features.push({ path, number: m[1], text, parsed: text === null ? null : parseFeature(text) });
+    const read = readFile(join(dir, ent.name, 'feature.md'));
+    const text = read.text ?? null;
+    features.push({ path, number: m[1], text, readError: read.error, parsed: text === null ? null : parseFeature(text) });
   }
 
   const byNumber = new Map();
@@ -200,9 +214,10 @@ function checkFeatures(root, opts) {
     const file = `${f.path}/feature.md`;
     const p = f.parsed;
     const history = checkEntries(root, `${f.path}/history`, true);
-    findings.push(...history.findings);
+    pushAll(findings, history.findings);
     if (!p) {
-      findings.push(finding(file, 'header', 'feature-file', 'error', `"${file}" is missing.`));
+      const why = f.readError ? `"${file}" cannot be read: ${f.readError}.` : `"${file}" is missing.`;
+      findings.push(finding(file, 'header', 'feature-file', 'error', why));
       continue;
     }
     const header = (message) => findings.push(finding(file, 'header', 'feature-header', 'error', message));
@@ -234,7 +249,9 @@ function checkFeatures(root, opts) {
       }
       seen.add(rule.id);
     }
-    if (history.entries.length === 0) {
+    if (history.broken) {
+      // The history folder finding already explains the problem.
+    } else if (history.entries.length === 0) {
       findings.push(finding(`${f.path}/history`, 'header', 'entry-missing', 'error', 'The feature has no history entries.'));
     } else {
       const names = new Set(history.entries.map((x) => x.name));
@@ -270,7 +287,7 @@ function checkFeatures(root, opts) {
       }
     });
   }
-  findings.push(...checkCode(root, features));
+  pushAll(findings, checkCode(root, features));
 
   if (!opts.feature) return findings;
   const mine = features.filter((f) => `F${f.number}` === opts.feature).map((f) => f.path);
@@ -296,11 +313,17 @@ export function matchGlob(pattern, path) {
 const SKIP_DIRS = new Set(['.git', 'node_modules']);
 
 // Every file under `root` as a relative POSIX path, without `.git`,
-// `node_modules` and the top-level `features/`.
-export function listFiles(root) {
+// `node_modules` and the top-level `features/`. A folder that cannot be read
+// is skipped, and its path goes to `unreadable`.
+export function listFiles(root, unreadable = []) {
   const out = [];
   const walk = (rel) => {
-    for (const ent of readdirSync(rel ? join(root, rel) : root, { withFileTypes: true })) {
+    const listing = listDir(rel ? join(root, rel) : root);
+    if (listing.error) {
+      unreadable.push(rel || '.');
+      return;
+    }
+    for (const ent of listing.entries) {
       const path = rel ? `${rel}/${ent.name}` : ent.name;
       if (ent.isDirectory()) {
         if (!SKIP_DIRS.has(ent.name) && path !== 'features') walk(path);
@@ -318,8 +341,11 @@ export function listFiles(root) {
 function checkCode(root, features) {
   const coded = features.filter((f) => f.parsed && f.parsed.code.length > 0);
   if (coded.length === 0) return [];
-  const files = listFiles(root);
-  const findings = [];
+  const unreadable = [];
+  const files = listFiles(root, unreadable);
+  const findings = unreadable.map((path) =>
+    finding(path, 'header', 'path-unreadable', 'warn', `Folder "${path}" cannot be read, so Code paths under it are not checked.`),
+  );
   const owners = new Map();
   for (const f of coded) {
     const file = `${f.path}/feature.md`;
@@ -336,13 +362,33 @@ function checkCode(root, features) {
       }
     }
   }
+  // One warning per feature and other feature number, however many files they share.
+  const shared = new Map();
   for (const [path, byNumber] of owners) {
     if (byNumber.size < 2) continue;
     for (const [number, set] of byNumber) {
-      const others = [...byNumber.keys()].filter((n) => n !== number).map((n) => `F${n}`).join(', ');
       for (const f of set) {
-        findings.push(finding(`${f.path}/feature.md`, 'header', 'code-shared', 'warn', `File "${path}" is also in the Code of ${others}.`));
+        if (!shared.has(f)) shared.set(f, new Map());
+        for (const other of byNumber.keys()) {
+          if (other === number) continue;
+          const paths = shared.get(f);
+          if (!paths.has(other)) paths.set(other, []);
+          paths.get(other).push(path);
+        }
       }
+    }
+  }
+  for (const f of coded) {
+    for (const [other, paths] of shared.get(f) ?? []) {
+      paths.sort(byKey);
+      const message =
+        paths.length === 1
+          ? `File "${paths[0]}" is also in the Code of F${other}.`
+          : `${paths.length} files are also in the Code of F${other}, such as ${paths
+              .slice(0, 3)
+              .map((p) => `"${p}"`)
+              .join(', ')}.`;
+      findings.push(finding(`${f.path}/feature.md`, 'header', 'code-shared', 'warn', message));
     }
   }
   return findings;
@@ -350,6 +396,9 @@ function checkCode(root, features) {
 
 // A bad command line: `main` prints the message and exits 2.
 export class UsageError extends Error {}
+
+const CI_HINT =
+  'In CI, fetch the base branch and its history first, for example with actions/checkout fetch-depth: 0.';
 
 const ENTRY_PATH_RE = /^features\/([^/]+)\/history\/[^/]+\.md$/;
 
@@ -392,14 +441,14 @@ export function diffFindings(root, base) {
       stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
   } catch {
-    throw new UsageError(`--diff base "${base}" is not a known commit or branch.`);
+    throw new UsageError(`--diff base "${base}" is not a known commit or branch. ${CI_HINT}`);
   }
   let files;
   try {
     files = changedFiles(root, commit);
   } catch (err) {
     const why = String(err.stderr ?? err.message).trim().split('\n')[0];
-    throw new UsageError(`--diff ${base}: git failed: ${why}`);
+    throw new UsageError(`--diff ${base}: git failed: ${why} ${CI_HINT}`);
   }
   const changed = files.changed.filter((p) => !p.startsWith('features/'));
   const withEntry = new Set();
@@ -409,9 +458,8 @@ export function diffFindings(root, base) {
   }
 
   const dir = join(root, 'features');
-  if (!existsSync(dir)) return [];
   const findings = [];
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+  for (const ent of listDir(dir).entries ?? []) {
     if (!ent.isDirectory() || !FOLDER_RE.test(ent.name) || withEntry.has(ent.name)) continue;
     const text = readText(join(dir, ent.name, 'feature.md'));
     if (text === null) continue;
@@ -429,9 +477,8 @@ export function diffFindings(root, base) {
 // Feature folders with a well-formed name and a feature.md, sorted by folder.
 function readFeatures(root) {
   const dir = join(root, 'features');
-  if (!existsSync(dir)) return [];
   const out = [];
-  for (const ent of readdirSync(dir, { withFileTypes: true })) {
+  for (const ent of listDir(dir).entries ?? []) {
     const m = ent.isDirectory() && FOLDER_RE.exec(ent.name);
     if (!m) continue;
     const text = readText(join(dir, ent.name, 'feature.md'));
@@ -450,12 +497,11 @@ export function summaryTable(root) {
   for (const f of readFeatures(root)) {
     const counts = { confirmed: 0, inferred: 0, unknown: 0 };
     const dir = join(root, 'features', f.folder, 'history');
-    if (existsSync(dir)) {
-      for (const ent of readdirSync(dir, { withFileTypes: true })) {
-        if (!ent.isFile() || !ENTRY_NAME_RE.test(ent.name)) continue;
-        const reason = parseEntry(ent.name, readFileSync(join(dir, ent.name), 'utf8')).reason;
-        if (reason in counts) counts[reason]++;
-      }
+    for (const ent of listDir(dir).entries ?? []) {
+      if (!ent.isFile() || !ENTRY_NAME_RE.test(ent.name)) continue;
+      const text = readText(join(dir, ent.name));
+      const reason = text === null ? null : parseEntry(ent.name, text).reason;
+      if (reason in counts) counts[reason]++;
     }
     const p = f.parsed;
     const cells = [
@@ -476,7 +522,9 @@ export function summaryTable(root) {
 export function testFindings(root, glob) {
   const cited = new Set();
   for (const path of listFiles(root).filter((p) => matchGlob(glob, p))) {
-    for (const c of readFileSync(join(root, path), 'utf8').matchAll(CITE_RE)) cited.add(`F${c[1]} R${Number(c[2])}`);
+    const text = readText(join(root, path));
+    if (text === null) continue;
+    for (const c of text.matchAll(CITE_RE)) cited.add(`F${c[1]} R${Number(c[2])}`);
   }
   const findings = [];
   for (const f of readFeatures(root)) {
@@ -492,8 +540,40 @@ export function testFindings(root, glob) {
   return findings;
 }
 
+// Reads a UTF-8 file. `text` is null when nothing is there. `error` says why
+// a path that exists cannot be read as a file.
+function readFile(path) {
+  try {
+    return { text: readFileSync(path, 'utf8') };
+  } catch (err) {
+    return err.code === 'ENOENT' ? { text: null } : { error: describeError(err) };
+  }
+}
+
+// The text of a file, or null when it is missing or cannot be read.
 function readText(path) {
-  return existsSync(path) ? readFileSync(path, 'utf8') : null;
+  return readFile(path).text ?? null;
+}
+
+// Lists a folder. `entries` is empty when nothing is there. `error` says why
+// a path that exists cannot be listed.
+function listDir(path) {
+  try {
+    return { entries: readdirSync(path, { withFileTypes: true }) };
+  } catch (err) {
+    return err.code === 'ENOENT' ? { entries: [] } : { error: describeError(err) };
+  }
+}
+
+function describeError(err) {
+  if (err.code === 'EISDIR') return 'it is a folder';
+  if (err.code === 'ENOTDIR') return 'it is a file, not a folder';
+  if (err.code === 'EACCES' || err.code === 'EPERM') return 'permission denied';
+  return err.code ?? err.message;
+}
+
+function pushAll(target, items) {
+  for (const item of items) target.push(item);
 }
 
 function finding(path, section, code, severity, message) {
@@ -520,7 +600,11 @@ function checkVersion(value, path) {
 export function checkProject(root, opts = {}) {
   // Run first, so a bad --diff is a usage error even in a broken project.
   const diff = opts.diff === undefined ? [] : diffFindings(root, opts.diff);
-  const appText = readText(join(root, 'app.md'));
+  const appRead = readFile(join(root, 'app.md'));
+  if (appRead.error) {
+    return [finding('app.md', 'header', 'app-header', 'error', `app.md cannot be read: ${appRead.error}.`)];
+  }
+  const appText = appRead.text;
   const app = appText === null ? null : parseDoc(appText);
 
   // The version comes from the app.md header, or from a pre-1.0 KEELIOM_VERSION file.
@@ -549,10 +633,10 @@ export function checkProject(root, opts = {}) {
       findings.push(finding('app.md', name, 'app-section', 'error', `Missing section "## ${name}".`));
     }
   }
-  findings.push(...checkEntries(root, 'history', false).findings);
-  findings.push(...checkFeatures(root, opts));
+  pushAll(findings, checkEntries(root, 'history', false).findings);
+  pushAll(findings, checkFeatures(root, opts));
   const mine = (x) => !opts.feature || x.path.startsWith(`features/${opts.feature}-`);
-  findings.push(...diff.filter(mine));
+  pushAll(findings, diff.filter(mine));
   return findings;
 }
 
@@ -590,15 +674,18 @@ export function main(argv) {
   try {
     findings = checkProject(root, { feature: opts.feature, diff: opts.diff });
   } catch (err) {
-    if (!(err instanceof UsageError)) throw err;
-    console.error(`usage error: ${err.message}`);
-    return 2;
+    if (err instanceof UsageError) {
+      console.error(`usage error: ${err.message}`);
+      return 2;
+    }
+    console.error(`internal error: ${err.message}`);
+    return 3;
   }
   // A project on another Keeliom version gets only the version finding.
   const sameVersion = !findings.some((f) => f.code === 'version');
   if (opts.tests !== undefined && sameVersion) {
     const mine = (x) => !opts.feature || x.path.startsWith(`features/${opts.feature}-`);
-    findings.push(...testFindings(root, opts.tests).filter(mine));
+    pushAll(findings, testFindings(root, opts.tests).filter(mine));
   }
   console.log(formatFindings(findings));
   if (opts.summary && sameVersion) console.log(`\n${summaryTable(root)}`);

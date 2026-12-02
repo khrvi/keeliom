@@ -16,6 +16,8 @@
   Projects keep a copy in `.keeliom/check.mjs`.
 - `--diff`, `--summary`, `--tests` and `--feature` check flags.
 - `check review`: an advisory model review.
+- Exit code 3 for an internal script error, and a `path-unreadable` warning
+  for folders the script cannot read.
 
 ### Changed
 

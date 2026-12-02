@@ -142,11 +142,12 @@ Decisions table.
   Keeliom record.
 - `unknown` with `Sources: None` only when the old entry gives no reason and
   no source.
-- A folded `approved` decision with an `owner:<name>` source makes its entry
-  `confirmed` by that person, even when the entry also merges other sources.
-  The decision is the reason for the change.
-- Otherwise, when one entry folds reasons with different values, use the
-  weakest one: `unknown`, then `inferred`.
+- An `approved` decision with an `owner:<name>` source gets its own entry,
+  `confirmed` by that person. Name it
+  `<date of the entry it would fold into>-<decision slug>`. Its `Changed` lists the rules the decision covers, and its `Why` states the
+  decision. Never fold it into an entry with other reasons.
+- When one entry folds reasons with different values, use the weakest one:
+  `unknown`, then `inferred`, then `confirmed`.
 - `Sources`: the old `Source` values, comma-separated: ticket IDs, URLs, brief
   or plan paths, `owner:<name>`.
 
