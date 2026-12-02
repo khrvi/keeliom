@@ -108,7 +108,7 @@ Optional free text: API shapes, data notes, an ASCII screen sketch.
 
 - Header lines:
   - `Status`: `planned`, `live` or `deprecated`.
-  - `Code`: paths or globs relative to the repository root, comma-separated.
+  - `Code`: paths or globs relative to the project root, comma-separated.
     Required for `live`. Every entry matches at least one file.
   - `Replaced by: F00xx` when `deprecated`. The target feature exists.
 - Required sections: `Overview`, `Rules`, `Open questions`.
@@ -128,6 +128,10 @@ Optional free text: API shapes, data notes, an ASCII screen sketch.
     message, a visible state. WHEN/THEN wording is allowed.
   - Another feature or a test cites a rule as `F00xx R<n>`. The cited rule
     exists.
+  - A rule in another repository is cited as `<repo>:F00xx R<n>`. The check
+    does not verify it.
+- A fenced code block is content. Headings, rules and citations inside it do
+  not count.
 - Open questions:
   - A question is `- Q<n>. <question> Recommendation: … Owner: …`.
   - Indented lines may continue a question.

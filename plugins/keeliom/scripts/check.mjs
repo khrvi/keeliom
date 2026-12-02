@@ -21,7 +21,12 @@ export function parseDoc(text) {
     .map((line) => line.replace(/[ \t]+$/, ''));
   const doc = { title: null, headers: {}, sections: [] };
   let current = null;
-  for (const line of lines) {
+  let fenced = false;
+  for (const raw of lines) {
+    // A fenced code block is content, never structure: its lines read as blank.
+    const fence = FENCE_RE.test(raw);
+    const line = fenced || fence ? '' : raw;
+    if (fence) fenced = !fenced;
     if (line.startsWith('## ')) {
       current = { name: line.slice(3).trim(), lines: [] };
       doc.sections.push(current);
@@ -44,7 +49,10 @@ const RULE_RE = /^- R(\d+)\. (.+?) \[(\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*
 // A rule line that lost its bracket: still a rule, with entry null.
 const LOOSE_RULE_RE = /^- R(\d+)\. (.+)$/;
 const QUESTION_RE = /^- Q(\d+)\. .+/;
-const CITE_RE = /\bF(\d{4}) R(\d+)\b/g;
+// `F0001 R2` cites a rule here. `<repo>:F0001 R2` or `<repo>/F0001 R2` cites
+// a rule in another repository and is not checked.
+const CITE_RE = /(?<![\w-][:/])\bF(\d{4}) R(\d+)\b/g;
+const FENCE_RE = /^\s*(```|~~~)/;
 
 export function parseFeature(text) {
   const doc = parseDoc(text);
@@ -165,12 +173,19 @@ function checkEntries(root, rel, featureMode) {
 }
 
 // The `##` section that holds each line of the text, or `header` before the first one.
+// Lines inside a fenced code block map to null.
 function sectionAt(text) {
   let name = 'header';
+  let fenced = false;
   return text
     .replace(/\r\n/g, '\n')
     .split('\n')
     .map((line) => {
+      if (FENCE_RE.test(line)) {
+        fenced = !fenced;
+        return null;
+      }
+      if (fenced) return null;
       if (line.startsWith('## ')) name = line.slice(3).trim();
       return name;
     });
@@ -280,6 +295,7 @@ function checkFeatures(root, opts) {
     }
     const sections = sectionAt(f.text);
     f.text.replace(/\r\n/g, '\n').split('\n').forEach((line, i) => {
+      if (sections[i] === null) return;
       for (const c of line.matchAll(CITE_RE)) {
         if (!ruleExists(c[1], Number(c[2]))) {
           findings.push(finding(file, sections[i], 'rule-citation', 'error', `"${c[0]}" names no existing rule.`));
@@ -302,7 +318,7 @@ const globCache = new Map();
 export function matchGlob(pattern, path) {
   let re = globCache.get(pattern);
   if (!re) {
-    const p = pattern.replace(/\/+$/, '');
+    const p = pattern.replace(/^(?:\.\/|\/)+/, '').replace(/\/+$/, '');
     const body = p.replace(/\*\*\/|\*\*|\*|\?|[.+^${}()|[\]\\]/g, (t) => GLOB_TOKENS[t] ?? `\\${t}`);
     re = new RegExp(/[*?]/.test(p) ? `^${body}$` : `^${body}(?:/.*)?$`);
     globCache.set(pattern, re);
@@ -336,13 +352,30 @@ export function listFiles(root, unreadable = []) {
   return out.sort(byKey);
 }
 
+// The project's files. Inside a git repository, git lists them, so ignored
+// files (build output, vendored folders) and deleted files do not count.
+// Otherwise the folder walk of listFiles.
+function projectFiles(root, unreadable = []) {
+  let listed;
+  try {
+    const opts = { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024 };
+    const list = (args) => execFileSync('git', ['ls-files', '-z', ...args], opts).split('\0').filter(Boolean);
+    const deleted = new Set(list(['--deleted']));
+    listed = list(['--cached', '--others', '--exclude-standard']).filter((p) => !deleted.has(p));
+  } catch {
+    return listFiles(root, unreadable);
+  }
+  const skipped = (p) => p.startsWith('features/') || p.split('/').some((part) => SKIP_DIRS.has(part));
+  return [...new Set(listed)].filter((p) => !skipped(p)).sort(byKey);
+}
+
 // A live feature's Code entries must each match a file. A file matched by
 // features with different numbers is a warning on each of them.
 function checkCode(root, features) {
   const coded = features.filter((f) => f.parsed && f.parsed.code.length > 0);
   if (coded.length === 0) return [];
   const unreadable = [];
-  const files = listFiles(root, unreadable);
+  const files = projectFiles(root, unreadable);
   const findings = unreadable.map((path) =>
     finding(path, 'header', 'path-unreadable', 'warn', `Folder "${path}" cannot be read, so Code paths under it are not checked.`),
   );
@@ -513,7 +546,7 @@ export function summaryTable(root) {
       counts.inferred,
       counts.unknown,
     ];
-    rows.push(`| ${cells.join(' | ')} |`);
+    rows.push(`| ${cells.map((c) => String(c).replace(/\|/g, '\\|')).join(' | ')} |`);
   }
   return rows.join('\n');
 }
@@ -521,13 +554,14 @@ export function summaryTable(root) {
 // A warning for each rule that no file matching `glob` cites as `F00xx R<n>`.
 export function testFindings(root, glob) {
   const cited = new Set();
-  for (const path of listFiles(root).filter((p) => matchGlob(glob, p))) {
+  for (const path of projectFiles(root).filter((p) => matchGlob(glob, p))) {
     const text = readText(join(root, path));
     if (text === null) continue;
     for (const c of text.matchAll(CITE_RE)) cited.add(`F${c[1]} R${Number(c[2])}`);
   }
   const findings = [];
   for (const f of readFeatures(root)) {
+    if (f.parsed.status !== 'live') continue;
     for (const rule of f.parsed.rules) {
       const cite = `F${f.number} R${rule.id}`;
       if (!cited.has(cite)) {
@@ -612,8 +646,16 @@ export function checkProject(root, opts = {}) {
   if (app && app.headers.Keeliom !== undefined) {
     version = checkVersion(app.headers.Keeliom, 'app.md');
   } else {
-    const old = readText(join(root, 'KEELIOM_VERSION'));
-    if (old !== null) version = checkVersion(old, 'KEELIOM_VERSION');
+    // A pre-1.0 project: it has the file and no header, whatever the file says.
+    if (readText(join(root, 'KEELIOM_VERSION')) !== null) {
+      version = finding(
+        'KEELIOM_VERSION',
+        'header',
+        'version',
+        'error',
+        'The project has a KEELIOM_VERSION file and no Keeliom header in app.md. Migration required: run the migrate skill.',
+      );
+    }
   }
   if (version) return [version];
 
@@ -670,6 +712,18 @@ export function main(argv) {
     }
   }
   const root = resolve(opts.root);
+  if (opts.feature !== undefined) {
+    const known = (listDir(join(root, 'features')).entries ?? []).some((e) => e.name.startsWith(`${opts.feature}-`));
+    const why = !/^F\d{4}$/.test(opts.feature)
+      ? `--feature "${opts.feature}" is not a feature number like F0001.`
+      : known
+        ? null
+        : `--feature ${opts.feature} names no folder in features/.`;
+    if (why) {
+      console.error(`usage error: ${why}`);
+      return 2;
+    }
+  }
   let findings;
   try {
     findings = checkProject(root, { feature: opts.feature, diff: opts.diff });

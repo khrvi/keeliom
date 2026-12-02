@@ -26,6 +26,20 @@ Compare `app.md` `Keeliom:` with the plugin's major.minor version. Tell the
 user to run `migrate` for an older project. Tell the user to update the plugin
 for a newer project. Stop in either case.
 
+## Version
+
+Check the version before you write anything.
+
+1. Read the plugin version from `"version"` in
+   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`.
+2. Read the project version from the `Keeliom:` header in `app.md`.
+3. A project with a `KEELIOM_VERSION` file and no `Keeliom:` header is older.
+4. Compare the major and minor parts. Ignore the patch.
+   - Project older: print `Migration required: run the migrate skill.` and
+     stop.
+   - Project newer: print `Please update the keeliom plugin.` and stop.
+   - Write nothing in either case.
+
 ## New feature
 
 1. Take the next free four-digit feature number. Use a behavior-based slug.

@@ -23,13 +23,18 @@ write.
 
 ## Detect
 
-- `app.md` has `Keeliom: 1.x`: print `Keeliom is already current.` and stop.
+Read the plugin version from `"version"` in
+`${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`. Compare the major and minor
+parts with the project. Ignore the patch.
+
+- `app.md` has `Keeliom:` with the same major and minor as the plugin: print
+  `Keeliom is already current.` and stop.
+- `app.md` has `Keeliom:` newer than the plugin: print
+  `Please update the keeliom plugin.` and stop.
 - `app.md` has `Keeliom: 0.4.x` or `Keeliom: 0.5.x`: a 0.4/0.5 project. Each
   feature has `feature.md` and `spec.md`.
 - A `KEELIOM_VERSION` file and no `Keeliom:` header: a 0.2 or 0.3 project.
   Each feature has one `feature.md`.
-- `app.md` names a version newer than 1: print
-  `Please update the keeliom plugin.` and stop.
 
 ## Before writing
 
@@ -110,6 +115,9 @@ Decisions table.
 - Drop entries that only record format migrations, upgrades, review fixes,
   warning fixes, renumbering, wording or an implementation status. Git keeps
   them.
+- Always drop an entry whose name or title says it is a Keeliom migration or
+  upgrade, such as `0005-migrate-0.3.0`. Rules it added cite `-created`. Never
+  write a history file whose name contains `migrate`, `upgrade` or `review`.
 - An entry that corrects an earlier one merges into the entry it corrects.
   Use the corrected reason.
 

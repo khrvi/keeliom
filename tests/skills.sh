@@ -408,6 +408,32 @@ scenario_setup_restore() {
   fi
 }
 
+scenario_version_gate() {
+  local skill prompt dir status
+  for skill in feature sync setup; do
+    case "$skill" in
+    feature) prompt='/keeliom:feature F0001 unattended ISBN becomes required, decided by owner ana' ;;
+    sync) prompt='/keeliom:sync unattended' ;;
+    setup) prompt='/keeliom:setup unattended' ;;
+    esac
+    dir="$tmp/version_gate_$skill"
+    cp -R "$root/tests/migrate/v0.5-input" "$dir"
+    git -C "$dir" init -q
+    git -C "$dir" add -A
+    git -C "$dir" -c user.email=test@example.com -c user.name=test commit -qm init
+    run_skill "$dir" "$prompt" >"$tmp/version_gate_$skill.out" 2>&1
+
+    status=$(git -C "$dir" status --porcelain)
+    if [ -z "$status" ]; then
+      pass "version_gate: $skill changed no file in a 0.5 project"
+    else
+      fail "version_gate: $skill changed files in a 0.5 project"
+      printf '%s\n' "$status" | sed 's/^/    /' | head -20
+    fi
+    assert_grep 'Migration required: run the migrate skill\.' "$tmp/version_gate_$skill.out"
+  done
+}
+
 if [ $# -gt 1 ]; then
   echo "usage: bash tests/skills.sh [scenario]" >&2
   exit 2

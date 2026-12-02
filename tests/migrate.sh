@@ -66,9 +66,12 @@ assert_applied() {
   assert_grep '^Keeliom: 1\.0$' "$dir/app.md"
   assert_no_grep '^Status:' "$dir/app.md"
 
-  if find "$dir" -path "$dir/.git" -prune -o -path '*/history/*' -type f -print |
-    grep -Eiq 'migrate|review'; then
+  local maintenance
+  maintenance=$(find "$dir" -path "$dir/.git" -prune -o -path '*/history/*' -type f -print |
+    grep -Ei 'migrate|review' || true)
+  if [ -n "$maintenance" ]; then
     fail "$(basename "$input"): maintenance history filename remains"
+    printf '%s\n' "$maintenance" | sed "s|^$dir/|    |"
   else
     pass "$(basename "$input"): no migration or review history filename"
   fi

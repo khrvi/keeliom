@@ -21,6 +21,20 @@ and its reasons. Leave application code unchanged.
 Also read `app.md`, every affected `feature.md` and those features' history.
 Follow `${CLAUDE_PLUGIN_ROOT}/rules/RULES.md`.
 
+## Version
+
+Check the version before you write anything.
+
+1. Read the plugin version from `"version"` in
+   `${CLAUDE_PLUGIN_ROOT}/.claude-plugin/plugin.json`.
+2. Read the project version from the `Keeliom:` header in `app.md`.
+3. A project with a `KEELIOM_VERSION` file and no `Keeliom:` header is older.
+4. Compare the major and minor parts. Ignore the patch.
+   - Project older: print `Migration required: run the migrate skill.` and
+     stop.
+   - Project newer: print `Please update the keeliom plugin.` and stop.
+   - Write nothing in either case.
+
 ## Select changes
 
 1. Compute changed paths for the selected comparison. Include committed code.

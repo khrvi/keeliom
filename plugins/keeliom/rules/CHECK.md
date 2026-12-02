@@ -15,14 +15,16 @@ Every flag is optional.
 
 - `--root <dir>`: the project root. The default is the current directory.
 - `--feature F00xx`: report findings for one feature only. Project findings
-  on `app.md` and the root `history/` still appear.
+  on `app.md` and the root `history/` still appear. A value that is not a
+  number like `F0001`, or that names no folder in `features/`, is a usage
+  error.
 - `--diff <base>`: compare the working tree with the merge base of `<base>`.
   Adds the `diff-no-entry` warning. Needs a git repository.
 - `--summary`: print a table after the findings. It has one row per feature:
   status, rules, open questions, and `confirmed`, `inferred` and `unknown`
   entry counts.
 - `--tests <glob>`: read the files that match `<glob>`. Adds the
-  `rule-untested` warning.
+  `rule-untested` warning for rules of `live` features.
 - `--version`: print `keeliom-check <version>` and exit.
 
 ## Output
@@ -48,15 +50,15 @@ Example:
 |---|---|
 | `0` | No errors. Warnings may exist. |
 | `1` | At least one error. |
-| `2` | Usage error: an unknown flag, a missing value, or a bad `--diff` base. |
+| `2` | Usage error: an unknown flag, a missing value, a bad `--feature` value, or a bad `--diff` base. |
 | `3` | Internal error: the script failed. It prints one `internal error:` line. |
 
 ## Version
 
 The script compares the `app.md` `Keeliom:` header with its own version, as
-`RULES.md §Version` says. Without the header it reads a pre-1.0
-`KEELIOM_VERSION` file. A project on another version gets only the `version`
-finding. No other check runs, and `--summary` and `--tests` print nothing.
+`RULES.md §Version` says. A project with a pre-1.0 `KEELIOM_VERSION` file and
+no header is older, whatever the file says. A project on another version gets
+only the `version` finding. No other check runs, and `--summary` and `--tests` print nothing.
 
 ## Findings
 
@@ -92,8 +94,8 @@ Severity is `error` or `warn`. An error fails the run. A warning does not.
 | [rule-format] | error | A line in `## Rules` is not a rule like `- R1. Text. [2026-01-31-entry]`, or a rule has no bracket. |
 | [rule-duplicate] | error | A rule ID is used twice in one feature. |
 | [rule-entry] | error | A rule's bracket names an entry that is not in the feature's `history/`. |
-| [rule-citation] | error | A `F00xx R<n>` citation in `feature.md` names no existing rule. |
-| [rule-untested] | warn | With `--tests`: no matching file cites the rule as `F00xx R<n>`. |
+| [rule-citation] | error | A `F00xx R<n>` citation in `feature.md` names no existing rule. `<repo>:F00xx R<n>` cites another repository and is not checked. |
+| [rule-untested] | warn | With `--tests`: no matching file cites a `live` feature's rule as `F00xx R<n>`. |
 
 ### Open questions
 
@@ -128,8 +130,17 @@ These codes apply to `features/*/history/` and to the root `history/`.
 
 ## Code paths
 
-- `Code` entries are paths or globs relative to the project root.
+- `Code` entries are paths or globs relative to the project root. A leading
+  `./` or `/` is ignored.
 - `**` spans folders. `*` and `?` stay inside one folder name.
 - A path with no glob characters matches itself and every file under it.
-- The script skips `.git`, `node_modules` and the top-level `features/`
-  folder.
+- Inside a git repository, git lists the files. Ignored files, such as build
+  output, and deleted files do not count.
+- Outside git, the script walks the folders.
+- Both skip `.git`, `node_modules` and the top-level `features/` folder.
+
+## Fenced code blocks
+
+Lines inside a fenced code block (```` ``` ```` or `~~~`) are content. They
+never start a section, and the script reads no rule, question or citation in
+them.
